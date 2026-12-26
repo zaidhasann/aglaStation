@@ -1,9 +1,11 @@
 import { Sponsor } from 'agla-station-shared';
 import fs from 'fs';
 import path from 'path';
+import { CONFIG } from '../config';
 
 const sponsorsPath = path.resolve(__dirname, '../../data/sponsors.json');
 const allSponsors: Sponsor[] = JSON.parse(fs.readFileSync(sponsorsPath, 'utf-8')) as Sponsor[];
+const enableDemoSponsors = !CONFIG.IS_PRODUCTION || process.env.ENABLE_DEMO_SPONSORS === 'true';
 
 export class SponsorService {
   private sponsorsMap: Map<string, Sponsor[]> = new Map();
@@ -14,6 +16,9 @@ export class SponsorService {
   }
 
   private indexSponsors() {
+    if (!enableDemoSponsors) {
+      return;
+    }
     const now = new Date().toISOString();
     for (const sp of allSponsors) {
       // Check active dates

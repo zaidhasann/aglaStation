@@ -161,10 +161,8 @@ export class RoomManager {
     const nextIndex = room.stationIndex + 1;
 
     if (nextIndex >= stations.length) {
-      // Reached terminus! Reverse direction
-      console.log(`[RoomManager] Terminus reached on ${room.roomId}. Reversing train direction.`);
-      room.direction = room.direction === 'up' ? 'down' : 'up';
-      room.roomId = RoomManager.getRoomId(room.lineId, room.direction);
+      // Reached terminus: keep roomId and direction unchanged, restart at first station of same direction
+      console.log(`[RoomManager] Terminus reached on ${room.roomId}. Restarting at first station.`);
       room.stationIndex = 0;
     } else {
       room.stationIndex = nextIndex;

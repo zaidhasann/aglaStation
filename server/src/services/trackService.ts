@@ -1,6 +1,7 @@
 import { Track } from 'agla-station-shared';
 import fs from 'fs';
 import path from 'path';
+import { CONFIG } from '../config';
 
 export interface CatalogueTrack {
   id: string;
@@ -90,8 +91,8 @@ export function getTrack(
   stationIndex: number = 0,
   interstationSec: number = 120
 ): Track {
-  // If ride is on Violet line and we want prototype demo tracks
-  if (lineId === 'violet' && violetTracks.length > 0) {
+  // Prototype demo tracks for Violet line (disabled in production)
+  if (!CONFIG.IS_PRODUCTION && lineId === 'violet' && violetTracks.length > 0) {
     const trackItem = violetTracks[stationIndex % violetTracks.length];
     return {
       id: `violet-${stationId}-${trackItem.sourceId}`,

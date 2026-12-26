@@ -244,6 +244,18 @@ export function setupSocketHandlers(
         return;
       }
 
+      // Server decides start station = train's current station; ensure destination is still ahead
+      const orderedStations = roomManager.getOrderedStations(payload.lineId, payload.direction);
+      const destIndex = orderedStations.findIndex((s) => s.id === typedPayload.destStationId);
+      if (destIndex <= room.stationIndex) {
+        socket.emit('error:notice', {
+          message: 'The train has already passed your selected destination. Please pick a station ahead.',
+        });
+        return;
+      }
+
+      const { currentStation, nextStation } = roomManager.getRoomStationDetails(room);
+
       // Join socket room
       socket.join(roomId);
       rideJoinedAt = Date.now();
@@ -253,9 +265,8 @@ export function setupSocketHandlers(
         const sanitizedName = chatService.filterName(typedPayload.name);
         presenceService.updateUserName(socketId, sanitizedName);
       }
-      presenceService.joinRoom(socketId, roomId, typedPayload.startStationId, typedPayload.destStationId);
+      presenceService.joinRoom(socketId, roomId, currentStation.id, typedPayload.destStationId);
 
-      const { currentStation, nextStation } = roomManager.getRoomStationDetails(room);
       const presence = presenceService.getRoomPresence(roomId);
       const serverTime = Date.now();
       const sponsor = sponsorService.getSponsorForStation(currentStation.id);
