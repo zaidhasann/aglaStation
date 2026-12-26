@@ -1,5 +1,4 @@
 import { Track } from 'agla-station-shared';
-import tracksData from '../../data/tracks.json';
 import fs from 'fs';
 import path from 'path';
 
@@ -20,7 +19,8 @@ export interface CatalogueTrack {
   isLiveStream?: boolean;
 }
 
-const catalogue: CatalogueTrack[] = tracksData as CatalogueTrack[];
+const tracksPath = path.resolve(__dirname, '../../data/tracks.json');
+const catalogue: CatalogueTrack[] = JSON.parse(fs.readFileSync(tracksPath, 'utf-8')) as CatalogueTrack[];
 
 // Mood mappings from lineId to tags
 const LINE_MOODS: Record<string, string[]> = {

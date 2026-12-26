@@ -1,8 +1,7 @@
 /**
- * Unified Unicode, Leetspeak, and Hinglish/Hindi/English Content Moderation Filter
+ * Unified Unicode, Leetspeak, and Hinglish/Hindi (Devanagari)/English Content Moderation Filter
  */
 
-// Character substitution map for common leetspeak / homoglyphs
 const HOMOGLYPH_MAP: Record<string, string> = {
   '@': 'a',
   '4': 'a',
@@ -16,11 +15,9 @@ const HOMOGLYPH_MAP: Record<string, string> = {
   '$': 's',
   '7': 't',
   '+': 't',
-  'v': 'u',
 };
 
-// Bad words list: English, Hindi, and Hinglish transliterations
-const PROFANITY_ROOTS = [
+const LATIN_PROFANITY_ROOTS = [
   // English
   'asshole',
   'bastard',
@@ -29,8 +26,13 @@ const PROFANITY_ROOTS = [
   'cunt',
   'dick',
   'fag',
+  'faggot',
   'fuck',
+  'fucker',
+  'fucking',
+  'motherfucker',
   'nigger',
+  'nigga',
   'pussy',
   'shit',
   'slut',
@@ -52,68 +54,103 @@ const PROFANITY_ROOTS = [
   'harami',
   'saala',
   'kameena',
+  'kamina',
   'randi',
   'bhosdi',
   'bhosdike',
   'bhadwe',
+  'bhadwa',
   'chinal',
   'tatte',
   'muth',
 ];
 
+// Hindi (Devanagari) offensive terms
+const DEVANAGARI_PROFANITY = [
+  'बहनचोद',
+  'भेनचोद',
+  'मादरचोद',
+  'चूतिया',
+  'गांडू',
+  'गांड',
+  'लंड',
+  'लौड़ा',
+  'हरामी',
+  'कमीना',
+  'रंडी',
+  'भोसड़ी',
+  'भोसड़ीके',
+  'भड़वे',
+  'भड़वा',
+  'छिनाल',
+  'साला',
+];
+
 /**
- * Normalizes text: Unicode NFKD, strips accents, replaces common leetspeak glyphs, collapses repeated chars.
+ * Normalizes Latin text: Unicode NFKD, strips accents, replaces common leetspeak glyphs, removes zero-width chars.
  */
 export function normalizeText(raw: string): string {
   if (!raw) return '';
 
-  // 1. Unicode decomposition (NFKD) and remove combining diacritical marks
-  let normalized = raw.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const normalized = raw.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-  // 2. Homoglyph substitution
   let result = '';
   for (const ch of normalized) {
     result += HOMOGLYPH_MAP[ch] || ch;
   }
 
-  // 3. Remove zero-width spaces, special formatting symbols, and punctuation used as separators
-  result = result.replace(/[\u200B-\u200D\uFEFF]/g, '');
-  
-  return result;
+  return result.replace(/[\u200B-\u200D\uFEFF]/g, '');
 }
 
 /**
- * Checks whether the text contains abusive / offensive terms in English, Hindi, or Hinglish.
+ * Checks whether the text contains abusive / offensive terms in English, Hindi (Devanagari), or Hinglish.
+ * Uses word-boundary matching to avoid false positives across adjacent words.
  */
 export function containsProfanity(text: string): boolean {
   if (!text) return false;
 
-  const normalized = normalizeText(text);
-
-  // Check whole words or collapsed patterns
-  // Remove non-alphanumeric except spaces for token analysis
-  const words = normalized.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
-
-  for (const word of words) {
-    for (const root of PROFANITY_ROOTS) {
-      if (word === root) return true;
+  // 1. Check Devanagari terms on NFC-normalized text with space/punctuation boundaries
+  const devanagariClean = text.normalize('NFC').replace(/[\u200B-\u200D\uFEFF]/g, '');
+  const devanagariTokens = devanagariClean.split(/[\s.,!?;:'"()\-_/\\]+/).filter(Boolean);
+  for (const token of devanagariTokens) {
+    if (DEVANAGARI_PROFANITY.includes(token)) {
+      return true;
     }
   }
 
-  // Also check without any spaces (catches "b.h.e.n.c.h.o.d", "f u c k", "m_c")
-  const stripped = normalized.replace(/[^a-z0-9]/g, '');
-  for (const root of PROFANITY_ROOTS) {
-    // Exact or embedded if root is 4+ letters
-    if (root.length >= 4 && stripped.includes(root)) {
+  // 2. Check Latin/Hinglish terms on word boundaries
+  const normalized = normalizeText(text);
+  const words = normalized.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+
+  for (const word of words) {
+    if (LATIN_PROFANITY_ROOTS.includes(word)) {
       return true;
     }
+  }
+
+  // 3. Catch obfuscated single-letter-separated words like "f.u.c.k" or "f u c k"
+  // Only collapse runs of single-character tokens (3+ single chars in a row)
+  const rawTokens = normalized.split(/[\s._\-*]+/).filter(Boolean);
+  let singleCharRun = '';
+  for (const tok of rawTokens) {
+    if (tok.length === 1 && /[a-z0-9]/.test(tok)) {
+      singleCharRun += tok;
+    } else {
+      if (singleCharRun.length >= 2 && LATIN_PROFANITY_ROOTS.includes(singleCharRun)) {
+        return true;
+      }
+      singleCharRun = '';
+    }
+  }
+  if (singleCharRun.length >= 2 && LATIN_PROFANITY_ROOTS.includes(singleCharRun)) {
+    return true;
   }
 
   return false;
 }
 
 /**
- * Sanitizes input (replaces profanities with asterisks or rejects).
+ * Sanitizes input (replaces profanities or trims to maxLen).
  */
 export function sanitizeInput(text: string, maxLen = 300): { cleanText: string; isFlagged: boolean } {
   if (!text) return { cleanText: '', isFlagged: false };

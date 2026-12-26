@@ -32,14 +32,19 @@ export class ChatService {
   private requestTimestamps: Map<string, number[]> = new Map();
 
   private reportsStore: ReportsStore;
+  private cleanupInterval: NodeJS.Timeout;
 
   constructor(reportsStore: ReportsStore) {
     this.reportsStore = reportsStore;
 
     // Routine TTL cleanup every 15s to expire requests older than 60s
-    setInterval(() => {
+    this.cleanupInterval = setInterval(() => {
       this.cleanupExpiredRequests();
     }, 15000);
+  }
+
+  public destroy() {
+    clearInterval(this.cleanupInterval);
   }
 
   private cleanupExpiredRequests() {
@@ -64,6 +69,7 @@ export class ChatService {
 
   public createRequest(params: {
     fromPublicId: string;
+    fromSessionId?: string;
     fromSocketId: string;
     fromUserName: string;
     toPublicId: string;
@@ -71,10 +77,10 @@ export class ChatService {
     fromRoomId: string;
     toRoomId?: string;
   }): { requestId: string } | { error: string } {
-    const { fromPublicId, fromSocketId, fromUserName, toPublicId, toSocketId, fromRoomId, toRoomId } = params;
+    const { fromPublicId, fromSessionId, fromSocketId, fromUserName, toPublicId, toSocketId, fromRoomId, toRoomId } = params;
 
-    // Check if muted
-    if (this.reportsStore.isMuted(fromPublicId)) {
+    // Check if muted (by anonymous sessionId if available, else publicId)
+    if (this.reportsStore.isMuted(fromSessionId || fromPublicId)) {
       return { error: 'Your account has been temporarily restricted from sending chat requests.' };
     }
 

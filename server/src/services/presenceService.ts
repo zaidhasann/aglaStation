@@ -5,6 +5,7 @@ import { containsProfanity } from './moderation';
 export interface InternalRider {
   socketId: string;
   publicId: string; // Opaque public ID shared with other clients
+  sessionId: string; // Anonymous session ID for mute persistence across reconnects
   name: string;
   roomId?: string;
   startStationId?: string;
@@ -19,7 +20,13 @@ export class PresenceService {
   // roomId -> Set of socketIds
   private roomMembers: Map<string, Set<string>> = new Map();
 
-  public registerUser(socketId: string, initialName?: string, startStationId?: string, destStationId?: string): InternalRider {
+  public registerUser(
+    socketId: string,
+    initialName?: string,
+    startStationId?: string,
+    destStationId?: string,
+    sessionId?: string
+  ): InternalRider {
     // Generate an opaque, cryptographically random public ID
     const publicId = `rider_${crypto.randomBytes(4).toString('hex')}`;
     const defaultName = `Rider ${publicId.slice(-4).toUpperCase()}`;
@@ -32,6 +39,7 @@ export class PresenceService {
     const rider: InternalRider = {
       socketId,
       publicId,
+      sessionId: sessionId || publicId,
       name,
       startStationId,
       destStationId,

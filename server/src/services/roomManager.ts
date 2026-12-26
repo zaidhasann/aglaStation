@@ -1,8 +1,10 @@
 import { MetroLine, Station, Direction, Track } from 'agla-station-shared';
-import linesData from '../../data/lines.json';
+import fs from 'fs';
+import path from 'path';
 import { getTrack, getFallbackTrack } from './trackService';
 
-const linesMap = linesData as Record<string, MetroLine>;
+const linesPath = path.resolve(__dirname, '../../data/lines.json');
+const linesMap = JSON.parse(fs.readFileSync(linesPath, 'utf-8')) as Record<string, MetroLine>;
 
 export interface ActiveRoom {
   roomId: string;

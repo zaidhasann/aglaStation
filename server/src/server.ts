@@ -28,7 +28,15 @@ export function createServer() {
     })
   );
 
-  app.use(express.json());
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+
+  app.use(express.json({ limit: '16kb' }));
 
   // Health endpoint
   app.get('/health', (_req: Request, res: Response) => {
@@ -39,8 +47,11 @@ export function createServer() {
 
   // Protected Admin Reports Route
   const adminAuth = (req: Request, res: Response, next: NextFunction) => {
+    if (!CONFIG.ADMIN_TOKEN) {
+      return res.status(503).json({ error: 'Admin routes are disabled: ADMIN_TOKEN is not configured.' });
+    }
     const authHeader = req.headers.authorization;
-    const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : req.query.token;
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7).trim() : undefined;
 
     if (!token || token !== CONFIG.ADMIN_TOKEN) {
       return res.status(401).json({ error: 'Unauthorized: Invalid admin token' });
@@ -72,16 +83,32 @@ export function createServer() {
   const presenceService = new PresenceService();
   const chatService = new ChatService(reportsStore);
 
-  setupSocketHandlers(io, roomManager, presenceService, chatService);
+  const cleanupSockets = setupSocketHandlers(io, roomManager, presenceService, chatService);
 
-  return { app, httpServer, io, roomManager, presenceService, chatService, reportsStore };
+  const shutdown = () => {
+    cleanupSockets();
+    chatService.destroy();
+    io.close();
+    httpServer.close();
+  };
+
+  return { app, httpServer, io, roomManager, presenceService, chatService, reportsStore, shutdown };
 }
 
 export function startServer() {
-  const { httpServer } = createServer();
+  const { httpServer, shutdown } = createServer();
   httpServer.listen(CONFIG.PORT, '0.0.0.0', () => {
-    console.log(`[NextStation server] Running on http://0.0.0.0:${CONFIG.PORT}`);
+    console.log(`[NextStation server] Running on http://0.0.0.0:${CONFIG.PORT} (${CONFIG.NODE_ENV})`);
     console.log(`[Config] CORS_ORIGIN: ${CONFIG.CORS_ORIGIN}`);
     console.log(`[Config] ENABLE_DEV_TOOLS: ${CONFIG.ENABLE_DEV_TOOLS}`);
   });
+
+  const handleSignal = (signal: string) => {
+    console.log(`[NextStation server] Received ${signal}, shutting down gracefully...`);
+    shutdown();
+    setTimeout(() => process.exit(0), 500).unref();
+  };
+
+  process.on('SIGTERM', () => handleSignal('SIGTERM'));
+  process.on('SIGINT', () => handleSignal('SIGINT'));
 }

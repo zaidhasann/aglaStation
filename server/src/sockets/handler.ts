@@ -25,15 +25,57 @@ import { CONFIG } from '../config';
 const connectionAttempts = new Map<string, number[]>();
 const joinAttempts = new Map<string, number[]>();
 
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  return typeof val === 'object' && val !== null && !Array.isArray(val);
+}
+
+function isValidString(val: unknown, maxLen = 100, minLen = 1): val is string {
+  return typeof val === 'string' && val.trim().length >= minLen && val.length <= maxLen;
+}
+
+function getClientIp(socket: Socket, trustedProxyHops: number): string {
+  if (trustedProxyHops > 0) {
+    const xff = socket.handshake.headers['x-forwarded-for'];
+    const raw = Array.isArray(xff) ? xff.join(',') : xff;
+    if (typeof raw === 'string' && raw.trim().length > 0) {
+      const parts = raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const idx = parts.length - trustedProxyHops;
+      if (idx >= 0 && parts[idx]) {
+        return parts[idx];
+      }
+      if (parts.length > 0) {
+        return parts[0];
+      }
+    }
+  }
+  return socket.handshake.address || 'unknown';
+}
+
 function checkIpRateLimit(ip: string, map: Map<string, number[]>, maxCount: number, windowMs: number): boolean {
   const now = Date.now();
   const timestamps = (map.get(ip) || []).filter((t) => now - t < windowMs);
   if (timestamps.length >= maxCount) {
+    map.set(ip, timestamps);
     return false;
   }
   timestamps.push(now);
   map.set(ip, timestamps);
   return true;
+}
+
+function pruneRateLimitMap(map: Map<string, number[]>, windowMs: number) {
+  const now = Date.now();
+  for (const [key, timestamps] of map.entries()) {
+    const active = timestamps.filter((t) => now - t < windowMs);
+    if (active.length === 0) {
+      map.delete(key);
+    } else {
+      map.set(key, active);
+    }
+  }
 }
 
 export function setupSocketHandlers(
@@ -78,9 +120,14 @@ export function setupSocketHandlers(
     });
   });
 
+  const rateLimitCleanupInterval = setInterval(() => {
+    pruneRateLimitMap(connectionAttempts, 60000);
+    pruneRateLimitMap(joinAttempts, 60000);
+  }, 60000);
+
   io.on('connection', (socket: Socket) => {
     const socketId = socket.id;
-    const clientIp = socket.handshake.address || 'unknown';
+    const clientIp = getClientIp(socket, CONFIG.TRUSTED_PROXY_HOPS);
 
     // Rate limit connections per IP
     if (!checkIpRateLimit(clientIp, connectionAttempts, 30, 60000)) {
@@ -90,9 +137,16 @@ export function setupSocketHandlers(
       return;
     }
 
+    // Extract optional anonymous sessionId for mute persistence across reconnects
+    const rawSessionId = socket.handshake.auth?.sessionId;
+    const sessionId =
+      typeof rawSessionId === 'string' && /^[a-zA-Z0-9_-]{8,64}$/.test(rawSessionId)
+        ? rawSessionId
+        : undefined;
+
     // Register user profile with opaque public ID
     const initialName = `Rider ${socketId.substring(0, 4).toUpperCase()}`;
-    presenceService.registerUser(socketId, initialName);
+    presenceService.registerUser(socketId, initialName, undefined, undefined, sessionId);
 
     // Track join timestamp for aggregate ride duration tracking
     let rideJoinedAt: number | null = null;
@@ -120,18 +174,23 @@ export function setupSocketHandlers(
     };
 
     // 1. High-precision Time Sync (NTP-style ping/pong)
-    socket.on(SOCKET_EVENTS.TIME_PING, (payload: TimePingPayload) => {
+    socket.on(SOCKET_EVENTS.TIME_PING, (payload: unknown) => {
       const serverTime = Date.now();
+      const clientSendTime =
+        isPlainObject(payload) && typeof payload.clientSendTime === 'number' && Number.isFinite(payload.clientSendTime)
+          ? payload.clientSendTime
+          : 0;
       const response: TimePongPayload = {
-        clientSendTime: payload?.clientSendTime || 0,
+        clientSendTime,
         serverTime,
       };
       socket.emit(SOCKET_EVENTS.TIME_PONG, response);
     });
 
     // 2. Profile name change (moderated)
-    socket.on(SOCKET_EVENTS.PROFILE_SET_NAME, ({ name }: { name: string }) => {
-      const sanitized = chatService.filterName(name);
+    socket.on(SOCKET_EVENTS.PROFILE_SET_NAME, (payload: unknown) => {
+      if (!isPlainObject(payload) || !isValidString(payload.name, 40, 2)) return;
+      const sanitized = chatService.filterName(payload.name);
       presenceService.updateUserName(socketId, sanitized);
       const rider = presenceService.getRiderBySocket(socketId);
       if (rider && rider.roomId) {
@@ -141,11 +200,19 @@ export function setupSocketHandlers(
     });
 
     // 3. Room Join with validation
-    socket.on(SOCKET_EVENTS.ROOM_JOIN, (payload: JoinRoomPayload) => {
-      if (!payload || !payload.lineId || !payload.direction || !payload.startStationId || !payload.destStationId) {
-        socket.emit('error:notice', { message: 'Incomplete ride selection parameters.' });
+    socket.on(SOCKET_EVENTS.ROOM_JOIN, (payload: unknown) => {
+      if (
+        !isPlainObject(payload) ||
+        !isValidString(payload.lineId, 32) ||
+        (payload.direction !== 'up' && payload.direction !== 'down') ||
+        !isValidString(payload.startStationId, 64) ||
+        !isValidString(payload.destStationId, 64)
+      ) {
+        socket.emit('error:notice', { message: 'Incomplete or invalid ride selection parameters.' });
         return;
       }
+
+      const typedPayload = payload as unknown as JoinRoomPayload;
 
       if (!checkIpRateLimit(clientIp, joinAttempts, 20, 60000)) {
         console.warn(`[SOCKET] Rate limit exceeded on room join for IP: ${clientIp}`);
@@ -181,11 +248,12 @@ export function setupSocketHandlers(
       socket.join(roomId);
       rideJoinedAt = Date.now();
 
-      // Update presence
-      if (payload.name) {
-        presenceService.updateUserName(socketId, payload.name);
+      // Update presence (moderate name on join!)
+      if (isValidString(typedPayload.name, 40, 2)) {
+        const sanitizedName = chatService.filterName(typedPayload.name);
+        presenceService.updateUserName(socketId, sanitizedName);
       }
-      presenceService.joinRoom(socketId, roomId, payload.startStationId, payload.destStationId);
+      presenceService.joinRoom(socketId, roomId, typedPayload.startStationId, typedPayload.destStationId);
 
       const { currentStation, nextStation } = roomManager.getRoomStationDetails(room);
       const presence = presenceService.getRoomPresence(roomId);
@@ -281,7 +349,10 @@ export function setupSocketHandlers(
     });
 
     // 9. Chat Flow with Opaque Public IDs & Verification
-    socket.on(SOCKET_EVENTS.CHAT_REQUEST, ({ toUserId }: { toUserId: string }) => {
+    socket.on(SOCKET_EVENTS.CHAT_REQUEST, (payload: unknown) => {
+      if (!isPlainObject(payload) || !isValidString(payload.toUserId, 64)) return;
+      const toUserId = payload.toUserId;
+
       const fromRider = presenceService.getRiderBySocket(socketId);
       if (!fromRider || !fromRider.roomId) return;
 
@@ -294,6 +365,7 @@ export function setupSocketHandlers(
       const toRider = presenceService.getRiderBySocket(toSocketId);
       const result = chatService.createRequest({
         fromPublicId: fromRider.publicId,
+        fromSessionId: fromRider.sessionId,
         fromSocketId: socketId,
         fromUserName: fromRider.name,
         toPublicId: toUserId,
@@ -320,7 +392,9 @@ export function setupSocketHandlers(
       console.log(`[CHAT_REQUEST] ${fromRider.publicId} -> ${toUserId} in ${fromRider.roomId}`);
     });
 
-    socket.on(SOCKET_EVENTS.CHAT_ACCEPT, ({ requestId }: { requestId: string }) => {
+    socket.on(SOCKET_EVENTS.CHAT_ACCEPT, (payload: unknown) => {
+      if (!isPlainObject(payload) || !isValidString(payload.requestId, 64)) return;
+      const requestId = payload.requestId;
       const result = chatService.acceptRequest(requestId, socketId);
       if ('error' in result) {
         socket.emit('chat:error', { error: result.error });
@@ -331,13 +405,15 @@ export function setupSocketHandlers(
       analyticsStore.recordChatRequestAccepted();
 
       // Notify only the two participants
-      const payload: ChatAcceptPayload = { requestId, chatId: result.chatId };
-      io.to(result.session.socketIds[0]).emit(SOCKET_EVENTS.CHAT_ACCEPT, payload);
-      io.to(result.session.socketIds[1]).emit(SOCKET_EVENTS.CHAT_ACCEPT, payload);
+      const acceptPayload: ChatAcceptPayload = { requestId, chatId: result.chatId };
+      io.to(result.session.socketIds[0]).emit(SOCKET_EVENTS.CHAT_ACCEPT, acceptPayload);
+      io.to(result.session.socketIds[1]).emit(SOCKET_EVENTS.CHAT_ACCEPT, acceptPayload);
       console.log(`[CHAT_ACCEPT] Session started: ${result.chatId}`);
     });
 
-    socket.on(SOCKET_EVENTS.CHAT_DECLINE, ({ requestId }: { requestId: string }) => {
+    socket.on(SOCKET_EVENTS.CHAT_DECLINE, (payload: unknown) => {
+      if (!isPlainObject(payload) || !isValidString(payload.requestId, 64)) return;
+      const requestId = payload.requestId;
       const req = chatService.getRequest(requestId);
       if (req && req.toSocketId === socketId) {
         const fromSocketId = req.fromSocketId;
@@ -346,8 +422,8 @@ export function setupSocketHandlers(
       }
     });
 
-    socket.on(SOCKET_EVENTS.CHAT_MESSAGE, (payload: { chatId: string; text: string }) => {
-      if (!payload || !payload.chatId || !payload.text) return;
+    socket.on(SOCKET_EVENTS.CHAT_MESSAGE, (payload: unknown) => {
+      if (!isPlainObject(payload) || !isValidString(payload.chatId, 64) || !isValidString(payload.text, CONFIG.MAX_MESSAGE_LENGTH)) return;
 
       const fromRider = presenceService.getRiderBySocket(socketId);
       if (!fromRider) return;
@@ -383,7 +459,9 @@ export function setupSocketHandlers(
       }
     });
 
-    socket.on(SOCKET_EVENTS.CHAT_END, ({ chatId }: { chatId: string }) => {
+    socket.on(SOCKET_EVENTS.CHAT_END, (payload: unknown) => {
+      if (!isPlainObject(payload) || !isValidString(payload.chatId, 64)) return;
+      const chatId = payload.chatId;
       const session = chatService.endChat(chatId, socketId);
       if (session) {
         const payload: ChatEndPayload = { chatId, reason: 'Chat ended by participant' };
@@ -393,7 +471,9 @@ export function setupSocketHandlers(
       }
     });
 
-    socket.on(SOCKET_EVENTS.USER_BLOCK, ({ targetUserId }: UserBlockPayload) => {
+    socket.on(SOCKET_EVENTS.USER_BLOCK, (payload: unknown) => {
+      if (!isPlainObject(payload) || !isValidString(payload.targetUserId, 64)) return;
+      const targetUserId = payload.targetUserId;
       const rider = presenceService.getRiderBySocket(socketId);
       if (rider && targetUserId) {
         chatService.blockUser(rider.publicId, targetUserId);
@@ -401,18 +481,20 @@ export function setupSocketHandlers(
       }
     });
 
-    socket.on(SOCKET_EVENTS.USER_REPORT, ({ targetUserId, reason }: UserReportPayload) => {
+    socket.on(SOCKET_EVENTS.USER_REPORT, (payload: unknown) => {
+      if (!isPlainObject(payload) || !isValidString(payload.targetUserId, 64) || !isValidString(payload.reason, 500)) return;
+      const { targetUserId, reason } = payload;
       const rider = presenceService.getRiderBySocket(socketId);
       if (rider && targetUserId) {
-        const { isMuted } = chatService.addReport(rider.publicId, targetUserId, reason);
+        const targetSocketId = presenceService.getSocketIdByPublicId(targetUserId);
+        const targetRider = targetSocketId ? presenceService.getRiderBySocket(targetSocketId) : undefined;
+        const targetMuteKey = targetRider?.sessionId || targetUserId;
+        const { isMuted } = chatService.addReport(rider.sessionId || rider.publicId, targetMuteKey, reason);
         socket.emit('user:reported', { targetUserId });
-        if (isMuted) {
-          const targetSocketId = presenceService.getSocketIdByPublicId(targetUserId);
-          if (targetSocketId) {
-            io.to(targetSocketId).emit('error:notice', {
-              message: 'Your account has been temporarily muted due to multiple commuter reports.',
-            });
-          }
+        if (isMuted && targetSocketId) {
+          io.to(targetSocketId).emit('error:notice', {
+            message: 'Your account has been temporarily muted due to multiple commuter reports.',
+          });
         }
       }
     });
@@ -445,4 +527,10 @@ export function setupSocketHandlers(
       console.log(`[SOCKET] User disconnected: socket=${socketId}`);
     });
   });
+
+  return () => {
+    clearInterval(rateLimitCleanupInterval);
+    connectionAttempts.clear();
+    joinAttempts.clear();
+  };
 }

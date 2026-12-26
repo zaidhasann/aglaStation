@@ -1,7 +1,9 @@
 import { Sponsor } from 'agla-station-shared';
-import sponsorsData from '../../data/sponsors.json';
+import fs from 'fs';
+import path from 'path';
 
-const allSponsors: Sponsor[] = sponsorsData as Sponsor[];
+const sponsorsPath = path.resolve(__dirname, '../../data/sponsors.json');
+const allSponsors: Sponsor[] = JSON.parse(fs.readFileSync(sponsorsPath, 'utf-8')) as Sponsor[];
 
 export class SponsorService {
   private sponsorsMap: Map<string, Sponsor[]> = new Map();
