@@ -18,7 +18,7 @@ export class ReportsStore {
   private mutedUsers: Set<string> = new Set();
 
   constructor(filePath?: string) {
-    this.filePath = filePath || path.join(process.cwd(), 'reports.json');
+    this.filePath = filePath || process.env.REPORTS_FILE_PATH || path.join(process.cwd(), 'reports.json');
     this.load();
   }
 
@@ -48,6 +48,7 @@ export class ReportsStore {
 
   private save() {
     try {
+      fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
       fs.writeFileSync(this.filePath, JSON.stringify(this.reports, null, 2), 'utf-8');
     } catch (err) {
       console.error('[ReportsStore] Failed to save reports file:', err);
