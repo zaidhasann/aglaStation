@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Direction, MetroLine } from 'agla-station-shared';
-import { Compass, MapPin, Navigation, ArrowRight } from 'lucide-react';
+import { Compass, Navigation, ArrowRight } from 'lucide-react';
 import { getLineTheme } from '@/lib/metroThemes';
 import allLinesData from '@/data/lines.json';
 
@@ -24,20 +24,20 @@ export function SelectionFlow({ onComplete }: SelectionFlowProps) {
 
   const currentLine = ALL_LINES[selectedLineId] || ALL_LINES['yellow'];
   const stations = currentLine.stations;
+  const orderedStations = direction === 'down' ? [...stations].reverse() : stations;
   const theme = getLineTheme(selectedLineId);
 
-  const [startId, setStartId] = useState<string>(stations[0]?.id || '');
-  const [destId, setDestId] = useState<string>(stations[stations.length - 1]?.id || '');
+  const [destId, setDestId] = useState<string>(orderedStations[orderedStations.length - 1]?.id || '');
   const [userName, setUserName] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
 
-  // When line changes, reset start/dest stations
+  // When line changes, reset dest station
   const handleLineChange = (lineKey: string) => {
     setSelectedLineId(lineKey);
     const line = ALL_LINES[lineKey];
     if (line && line.stations.length > 0) {
-      setStartId(line.stations[0].id);
-      setDestId(line.stations[line.stations.length - 1].id);
+      const nextOrdered = direction === 'down' ? [...line.stations].reverse() : line.stations;
+      setDestId(nextOrdered[nextOrdered.length - 1].id);
     }
   };
 
@@ -45,34 +45,16 @@ export function SelectionFlow({ onComplete }: SelectionFlowProps) {
     e.preventDefault();
     setError(null);
 
-    const startIndex = stations.findIndex((s) => s.id === startId);
-    const destIndex = stations.findIndex((s) => s.id === destId);
-
-    if (startIndex === -1 || destIndex === -1) {
-      setError('Select valid stations to continue.');
-      return;
-    }
-
-    if (startIndex === destIndex) {
-      setError('Boarding and destination cannot be the same station.');
-      return;
-    }
-
-    // Direction validation against line order
-    if (direction === 'up' && startIndex > destIndex) {
-      setError(`Destination is behind boarding station. Switch direction or adjust stops.`);
-      return;
-    }
-
-    if (direction === 'down' && startIndex < destIndex) {
-      setError(`Destination is behind boarding station. Switch direction or adjust stops.`);
+    const destIndex = orderedStations.findIndex((s) => s.id === destId);
+    if (destIndex <= 0) {
+      setError('Select a destination ahead of the current station.');
       return;
     }
 
     onComplete({
       lineId: selectedLineId,
       direction,
-      startStationId: startId,
+      startStationId: orderedStations[0]?.id || '',
       destStationId: destId,
       userName: userName.trim() || undefined as any,
     });
@@ -178,26 +160,13 @@ export function SelectionFlow({ onComplete }: SelectionFlowProps) {
           </div>
         </div>
 
-        {/* Start Station */}
-        <div>
-          <label className="block text-xs font-semibold text-[#888888] mb-1.5 flex items-center gap-1 uppercase tracking-wide">
-            <MapPin className="w-3.5 h-3.5 text-[#666666]" /> Boarding Station
-          </label>
-          <select
-            value={startId}
-            onChange={(e) => setStartId(e.target.value)}
-            className="w-full tap-target bg-[#0e0e0e] border border-[#2A2A2A] px-3 py-2 text-xs text-[#E8E8E8] focus:outline-none"
-            style={{ borderRadius: 4 }}
-          >
-            {stations.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} {s.hindi ? `(${s.hindi})` : ''}
-              </option>
-            ))}
-          </select>
+        {/* Server-assigned current/start station */}
+        <div className="bg-[#0e0e0e] border border-[#222222] px-3 py-2.5 text-xs text-[#A0A0A0]" style={{ borderRadius: 4 }}>
+          <span className="font-semibold text-[#E8E8E8]">Current train start:</span>{' '}
+          {orderedStations[0]?.name} {orderedStations[0]?.hindi ? `(${orderedStations[0].hindi})` : ''}
         </div>
 
-        {/* Destination Station */}
+        {/* Destination Station (only destinations ahead) */}
         <div>
           <label className="block text-xs font-semibold text-[#888888] mb-1.5 flex items-center gap-1 uppercase tracking-wide">
             <Navigation className="w-3.5 h-3.5 text-[#666666]" /> Destination Station
@@ -208,7 +177,7 @@ export function SelectionFlow({ onComplete }: SelectionFlowProps) {
             className="w-full tap-target bg-[#0e0e0e] border border-[#2A2A2A] px-3 py-2 text-xs text-[#E8E8E8] focus:outline-none"
             style={{ borderRadius: 4 }}
           >
-            {stations.map((s) => (
+            {orderedStations.slice(1).map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name} {s.hindi ? `(${s.hindi})` : ''}
               </option>

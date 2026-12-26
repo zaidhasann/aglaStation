@@ -205,7 +205,6 @@ export function setupSocketHandlers(
         !isPlainObject(payload) ||
         !isValidString(payload.lineId, 32) ||
         (payload.direction !== 'up' && payload.direction !== 'down') ||
-        !isValidString(payload.startStationId, 64) ||
         !isValidString(payload.destStationId, 64)
       ) {
         socket.emit('error:notice', { message: 'Incomplete or invalid ride selection parameters.' });
@@ -220,11 +219,10 @@ export function setupSocketHandlers(
         return;
       }
 
-      // Validate inputs against lines.json
+      // Validate inputs against lines.json (server decides startStationId)
       const validation = roomManager.validateJourney({
         lineId: payload.lineId,
         direction: payload.direction,
-        startStationId: payload.startStationId,
         destStationId: payload.destStationId,
       });
 
@@ -326,14 +324,15 @@ export function setupSocketHandlers(
     });
 
     // 6. Track Error Reporting from Client (Automatic Fallback Trigger)
-    socket.on(SOCKET_EVENTS.TRACK_ERROR, (payload: { sourceId?: string; error?: string }) => {
+    socket.on(SOCKET_EVENTS.TRACK_ERROR, (payload: unknown) => {
+      if (!isPlainObject(payload) || !isValidString(payload.sourceId, 64)) return;
       const rider = presenceService.getRiderBySocket(socketId);
       const roomId = rider?.roomId;
       if (!roomId) return;
 
       const presence = presenceService.getRoomPresence(roomId);
-      console.warn(`[SOCKET] Track error reported by rider ${rider.publicId} in ${roomId}: ${payload?.error || payload?.sourceId}`);
-      roomManager.reportTrackError(roomId, rider.publicId, presence.listenersCount);
+      console.warn(`[SOCKET] Track error reported by rider ${rider.publicId} in ${roomId}: ${payload.sourceId}`);
+      roomManager.reportTrackError(roomId, rider.publicId, presence.listenersCount, payload.sourceId);
     });
 
     // 7. Sponsor Engagement Events (aggregate analytics only)

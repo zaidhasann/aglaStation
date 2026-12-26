@@ -117,3 +117,87 @@ test('ChatService enforces same-room, max 3 pending, and mute persistence', () =
   chat.destroy();
   if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
 });
+
+test('Item 2: validateJourney works without startStationId and rejects dest at index 0', () => {
+  const rm = new RoomManager(120000);
+  const stations = rm.getOrderedStations('yellow', 'up');
+
+  const ok = rm.validateJourney({
+    lineId: 'yellow',
+    direction: 'up',
+    destStationId: stations[2].id,
+  });
+  assert.equal(ok.isValid, true);
+
+  const atStart = rm.validateJourney({
+    lineId: 'yellow',
+    direction: 'up',
+    destStationId: stations[0].id,
+  });
+  assert.equal(atStart.isValid, false);
+});
+
+test('Item 3: reportTrackError requires matching sourceId and 2 distinct riders (unless 1 in room)', () => {
+  const rm = new RoomManager(120000);
+  const room = rm.getOrCreateRoom('blue', 'up');
+  assert.ok(room);
+  const currentSource = room.track.sourceId;
+
+  // Mismatched sourceId is ignored even with 1 listener
+  assert.equal(rm.reportTrackError(room.roomId, 'u1', 1, 'wrong-source'), false);
+
+  // With 3 listeners, 1 report is not enough
+  assert.equal(rm.reportTrackError(room.roomId, 'u1', 3, currentSource), false);
+  // Same user reporting twice still counts as 1
+  assert.equal(rm.reportTrackError(room.roomId, 'u1', 3, currentSource), false);
+  // Second distinct user triggers fallback
+  assert.equal(rm.reportTrackError(room.roomId, 'u2', 3, currentSource), true);
+
+  rm.removeRoomIfEmpty(room.roomId, 0);
+});
+
+test('Rate limits: checkMessageRateLimit blocks after max messages in window', () => {
+  const tmpFile = path.join(os.tmpdir(), `reports-rl-${Date.now()}.json`);
+  const store = new ReportsStore(tmpFile);
+  const chat = new ChatService(store);
+
+  for (let i = 0; i < 5; i++) {
+    assert.equal(chat.checkMessageRateLimit('rider_rl'), true);
+  }
+  assert.equal(chat.checkMessageRateLimit('rider_rl'), false);
+
+  chat.destroy();
+  if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+});
+
+test('Admin auth: disabled when ADMIN_TOKEN unset, Bearer header required when set', async () => {
+  const { createServer } = await import('../src/server');
+  const { CONFIG } = await import('../src/config');
+  const origToken = CONFIG.ADMIN_TOKEN;
+
+  // 1. Unset -> 503
+  CONFIG.ADMIN_TOKEN = undefined;
+  const srv1 = createServer();
+  await new Promise<void>((resolve) => srv1.httpServer.listen(0, '127.0.0.1', resolve));
+  const addr1 = srv1.httpServer.address() as { port: number };
+  const res503 = await fetch(`http://127.0.0.1:${addr1.port}/admin/reports`);
+  assert.equal(res503.status, 503);
+  srv1.shutdown();
+
+  // 2. Set -> query token rejected (401), Bearer token accepted (200)
+  CONFIG.ADMIN_TOKEN = 'test-secret-token';
+  const srv2 = createServer();
+  await new Promise<void>((resolve) => srv2.httpServer.listen(0, '127.0.0.1', resolve));
+  const addr2 = srv2.httpServer.address() as { port: number };
+
+  const resQuery = await fetch(`http://127.0.0.1:${addr2.port}/admin/reports?token=test-secret-token`);
+  assert.equal(resQuery.status, 401);
+
+  const resBearer = await fetch(`http://127.0.0.1:${addr2.port}/admin/reports`, {
+    headers: { Authorization: 'Bearer test-secret-token' },
+  });
+  assert.equal(resBearer.status, 200);
+
+  srv2.shutdown();
+  CONFIG.ADMIN_TOKEN = origToken;
+});

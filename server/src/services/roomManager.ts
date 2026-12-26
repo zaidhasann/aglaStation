@@ -47,7 +47,7 @@ export class RoomManager {
   public validateJourney(params: {
     lineId: string;
     direction: Direction;
-    startStationId: string;
+    startStationId?: string;
     destStationId: string;
   }): { isValid: boolean; error?: string } {
     const { lineId, direction, startStationId, destStationId } = params;
@@ -62,22 +62,27 @@ export class RoomManager {
     }
 
     const stations = this.getOrderedStations(lineId, direction);
-    const startIndex = stations.findIndex((s) => s.id === startStationId);
     const destIndex = stations.findIndex((s) => s.id === destStationId);
-
-    if (startIndex === -1) {
-      return { isValid: false, error: `Start station '${startStationId}' does not exist on ${line.name}` };
-    }
 
     if (destIndex === -1) {
       return { isValid: false, error: `Destination station '${destStationId}' does not exist on ${line.name}` };
     }
 
-    if (startIndex >= destIndex) {
-      return {
-        isValid: false,
-        error: `Destination '${destStationId}' must come after start '${startStationId}' in the '${direction}' direction`,
-      };
+    if (destIndex === 0) {
+      return { isValid: false, error: `Destination '${destStationId}' must be ahead of the starting station.` };
+    }
+
+    if (startStationId) {
+      const startIndex = stations.findIndex((s) => s.id === startStationId);
+      if (startIndex === -1) {
+        return { isValid: false, error: `Start station '${startStationId}' does not exist on ${line.name}` };
+      }
+      if (startIndex >= destIndex) {
+        return {
+          isValid: false,
+          error: `Destination '${destStationId}' must come after start '${startStationId}' in the '${direction}' direction`,
+        };
+      }
     }
 
     return { isValid: true };
@@ -188,15 +193,15 @@ export class RoomManager {
 
   /**
    * Records a track playback error report from a client.
-   * If >= 2 distinct users (or > 50% of room listeners) report an error,
-   * dynamically substitutes a safe fallback track for everyone in the room.
+   * Requires matching current sourceId and 2 distinct riders (unless only 1 is in the room).
    */
-  public reportTrackError(roomId: string, userPublicId: string, listenerCount: number): boolean {
+  public reportTrackError(roomId: string, userPublicId: string, listenerCount: number, sourceId: string): boolean {
     const room = this.rooms.get(roomId);
     if (!room) return false;
+    if (room.track.sourceId !== sourceId) return false;
 
     room.errorReports.add(userPublicId);
-    const threshold = Math.min(2, Math.max(1, Math.ceil(listenerCount * 0.4)));
+    const threshold = listenerCount <= 1 ? 1 : 2;
 
     if (room.errorReports.size >= threshold && !room.track.id.startsWith('fallback-')) {
       console.warn(`[TrackService] Error threshold reached (${room.errorReports.size} reports) for track ${room.track.sourceId} in ${roomId}. Swapping fallback track.`);

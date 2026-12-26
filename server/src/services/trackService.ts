@@ -50,32 +50,29 @@ try {
   console.warn('Could not load violet_tracks.json', e);
 }
 
+// TODO: Replace demo tracks in data/tracks.json and FALLBACK_TRACKS with verified royalty-free or permissioned tracks.
 // Fallback tracks when an embed fails
 export const FALLBACK_TRACKS: Track[] = [
   {
     id: 'fallback-1',
     provider: 'youtube',
     sourceId: 'jfKfPfyJRdk',
-    title: 'Delhi Metro Ambient Chill',
-    artist: 'Metro Sound Labs',
+    title: 'Demo track',
+    artist: 'Demo artist',
     durationSec: 180,
     startOffsetSec: 0,
     playSec: 120,
-    license: 'Royalty-Free Open Music',
-    attributionText: 'Delhi Metro Open Commute Project',
     isLiveStream: false,
   },
   {
     id: 'fallback-2',
     provider: 'youtube',
     sourceId: '5qap5aO4i9A',
-    title: 'Yamuna Evening Beats',
-    artist: 'Antigravity Studio',
+    title: 'Demo track',
+    artist: 'Demo artist',
     durationSec: 210,
     startOffsetSec: 10,
     playSec: 120,
-    license: 'Royalty-Free Open Music',
-    attributionText: 'Antigravity Studio',
     isLiveStream: false,
   },
 ];

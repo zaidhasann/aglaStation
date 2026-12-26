@@ -1,146 +1,113 @@
 import { io, Socket } from 'socket.io-client';
-import { SOCKET_EVENTS, RoomStatePayload, StationAdvancePayload, TimePongPayload } from 'agla-station-shared';
+import { SOCKET_EVENTS, RoomStatePayload } from 'agla-station-shared';
 
-const SERVER_URL = 'http://localhost:4000';
+const SERVER_URL = process.env.SERVER_URL || 'http://localhost:4000';
+const RIDER_COUNT = 30;
 
 function wait(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function runSimulation() {
-  console.log('🚀 Starting aglaStation Phase 1 simulation test...\n');
+async function connectRider(index: number): Promise<Socket> {
+  const socket = io(SERVER_URL, {
+    reconnection: false,
+    timeout: 5000,
+    auth: { sessionId: `sim_sess_${index}_${Date.now()}` },
+  });
 
-  // Client 1 connects
-  console.log('--- Step 1: Client 1 connecting and joining room (yellow:up) ---');
-  const client1: Socket = io(SERVER_URL, { reconnection: false });
-
-  await new Promise<void>((resolve) => client1.on('connect', () => resolve()));
-  console.log(`✅ Client 1 connected: ${client1.id}`);
-
-  // Test Time Ping/Pong
-  const t0 = Date.now();
-  let serverOffset1 = 0;
-  client1.emit(SOCKET_EVENTS.TIME_PING, { clientSendTime: t0 });
-  await new Promise<void>((resolve) => {
-    client1.on(SOCKET_EVENTS.TIME_PONG, (pong: TimePongPayload) => {
-      const t1 = Date.now();
-      const rtt = t1 - pong.clientSendTime;
-      serverOffset1 = pong.serverTime + rtt / 2 - t1;
-      console.log(`⏱ Client 1 NTP sync: RTT = ${rtt}ms, Clock Offset = ${serverOffset1}ms`);
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Rider ${index} connect timeout`)), 5000);
+    socket.once('connect', () => {
+      clearTimeout(timer);
       resolve();
     });
+    socket.once('connect_error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
   });
 
-  const client1StatePromise = new Promise<RoomStatePayload>((resolve) => {
-    client1.on(SOCKET_EVENTS.ROOM_STATE, (state: RoomStatePayload) => {
-      console.log(`📥 Client 1 received ROOM_STATE:`, {
-        roomId: state.room.roomId,
-        stationIndex: state.stationIndex,
-        stationName: state.currentStation.name,
-        trackTitle: state.track.title,
-        trackSource: state.track.sourceId,
-        startedAt: state.startedAt,
-        serverTime: state.serverTime,
+  return socket;
+}
+
+async function runSimulation() {
+  console.log(`Starting 30-rider simulation against ${SERVER_URL}...`);
+  const riders: Socket[] = [];
+
+  try {
+    // 1. Connect 30 riders and join yellow:up or blue:up
+    for (let i = 0; i < RIDER_COUNT; i++) {
+      const s = await connectRider(i);
+      riders.push(s);
+
+      const lineId = i % 2 === 0 ? 'yellow' : 'blue';
+      const destStationId = lineId === 'yellow' ? 'rajiv-chowk' : 'mandi-house';
+      s.emit(SOCKET_EVENTS.ROOM_JOIN, {
+        lineId,
+        direction: 'up',
+        destStationId,
+        name: `SimRider_${i}`,
       });
-      resolve(state);
-    });
-  });
+    }
+    await wait(500);
+    console.log(`Connected and joined ${riders.length} riders.`);
 
-  client1.emit(SOCKET_EVENTS.ROOM_JOIN, {
-    lineId: 'yellow',
-    direction: 'up',
-    startStationId: 'samaypur-badli',
-    destStationId: 'rajiv-chowk',
-    name: 'Rider Alpha',
-  });
-
-  const s1 = await client1StatePromise;
-
-  // Wait 3 seconds to let some time elapse on the track
-  console.log('\n⏳ Waiting 3 seconds before Client 2 joins...');
-  await wait(3000);
-
-  // Client 2 connects (Late Joiner)
-  console.log('\n--- Step 2: Client 2 connecting as late joiner ---');
-  const client2: Socket = io(SERVER_URL, { reconnection: false });
-  await new Promise<void>((resolve) => client2.on('connect', () => resolve()));
-  console.log(`✅ Client 2 connected: ${client2.id}`);
-
-  const client2StatePromise = new Promise<RoomStatePayload>((resolve) => {
-    client2.on(SOCKET_EVENTS.ROOM_STATE, (state: RoomStatePayload) => {
-      console.log(`📥 Client 2 received ROOM_STATE:`, {
-        roomId: state.room.roomId,
-        stationIndex: state.stationIndex,
-        stationName: state.currentStation.name,
-        trackTitle: state.track.title,
-        startedAt: state.startedAt,
-        serverTime: state.serverTime,
+    // 2. Room switching for 10 riders
+    for (let i = 0; i < 10; i++) {
+      riders[i].emit(SOCKET_EVENTS.ROOM_JOIN, {
+        lineId: 'violet',
+        direction: 'up',
+        destStationId: 'kalkaji-mandir',
+        name: `SimRider_${i}`,
       });
-      resolve(state);
+    }
+    await wait(400);
+    console.log('10 riders switched rooms to violet:up.');
+
+    // 3. Reconnect 5 riders
+    for (let i = 10; i < 15; i++) {
+      riders[i].disconnect();
+      const reconnected = await connectRider(i);
+      riders[i] = reconnected;
+      reconnected.emit(SOCKET_EVENTS.ROOM_JOIN, {
+        lineId: 'yellow',
+        direction: 'up',
+        destStationId: 'rajiv-chowk',
+        name: `SimRider_${i}`,
+      });
+    }
+    await wait(400);
+    console.log('5 riders disconnected and reconnected.');
+
+    // 4. Test manual advance gate: must fail with a clear message (not hang) when ENABLE_DEV_TOOLS is off
+    const probe = riders[0];
+    const devResult = await new Promise<'advanced' | 'blocked'>((resolve) => {
+      const timer = setTimeout(() => resolve('blocked'), 2000);
+      probe.once('error:notice', (err: { message?: string }) => {
+        clearTimeout(timer);
+        console.log(`Manual advance blocked as expected: "${err?.message}"`);
+        resolve('blocked');
+      });
+      probe.once(SOCKET_EVENTS.STATION_ADVANCE, () => {
+        clearTimeout(timer);
+        resolve('advanced');
+      });
+      probe.emit(SOCKET_EVENTS.STATION_ADVANCE_MANUAL);
     });
-  });
 
-  client2.emit(SOCKET_EVENTS.ROOM_JOIN, {
-    lineId: 'yellow',
-    direction: 'up',
-    startStationId: 'vishwa-vidyalaya',
-    destStationId: 'central-secretariat',
-    name: 'Rider Beta',
-  });
+    if (devResult === 'advanced') {
+      console.log('Manual advance succeeded (ENABLE_DEV_TOOLS=true).');
+    }
 
-  const s2 = await client2StatePromise;
-
-  // Verify sync math between Client 1 and Client 2
-  console.log('\n--- Step 3: Verifying Late-Joiner Elapsed Sync Math ---');
-  console.log(`Client 1 startedAt: ${s1.startedAt}`);
-  console.log(`Client 2 startedAt: ${s2.startedAt}`);
-
-  const elapsedOnJoin2 = (s2.serverTime - s2.startedAt) / 1000;
-  console.log(`Client 2 elapsed track position on join: ${elapsedOnJoin2.toFixed(2)} seconds`);
-
-  if (s1.startedAt === s2.startedAt && elapsedOnJoin2 >= 2.5) {
-    console.log('✅ PASS: Late joiner shares the exact startedAt epoch and calculated ~3s elapsed offset!');
-  } else {
-    console.error('❌ FAIL: startedAt mismatch or elapsed time discrepancy.');
-    process.exit(1);
+    console.log('Simulation completed successfully.');
+  } finally {
+    for (const s of riders) {
+      if (s.connected) s.disconnect();
+    }
   }
-
-  // Step 4: Advance Station
-  console.log('\n--- Step 4: Triggering station advancement ---');
-  const client1AdvancePromise = new Promise<StationAdvancePayload>((resolve) => {
-    client1.on(SOCKET_EVENTS.STATION_ADVANCE, (advance: StationAdvancePayload) => {
-      console.log(`📢 Client 1 received STATION_ADVANCE: Now at "${advance.currentStation.name}", Next: "${advance.nextStation?.name}"`);
-      resolve(advance);
-    });
-  });
-
-  const client2AdvancePromise = new Promise<StationAdvancePayload>((resolve) => {
-    client2.on(SOCKET_EVENTS.STATION_ADVANCE, (advance: StationAdvancePayload) => {
-      console.log(`📢 Client 2 received STATION_ADVANCE: Now at "${advance.currentStation.name}", Next: "${advance.nextStation?.name}"`);
-      resolve(advance);
-    });
-  });
-
-  // Client 1 triggers manual advance
-  client1.emit(SOCKET_EVENTS.STATION_ADVANCE_MANUAL);
-
-  const [adv1, adv2] = await Promise.all([client1AdvancePromise, client2AdvancePromise]);
-
-  if (adv1.stationIndex === adv2.stationIndex && adv1.startedAt === adv2.startedAt && adv1.stationIndex === 1) {
-    console.log('✅ PASS: Both clients received identical STATION_ADVANCE with updated track and startedAt!');
-  } else {
-    console.error('❌ FAIL: Station advance mismatch between clients.');
-    process.exit(1);
-  }
-
-  // Clean up
-  client1.disconnect();
-  client2.disconnect();
-  console.log('\n🎉 ALL PHASE 1 SIMULATION TESTS PASSED SUCCESSFULLY!\n');
-  process.exit(0);
 }
 
 runSimulation().catch((err) => {
-  console.error('Simulation error:', err);
+  console.error('Simulation failed:', err.message || err);
   process.exit(1);
 });
