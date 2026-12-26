@@ -26,14 +26,33 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const configuredServerUrl = process.env.NEXT_PUBLIC_SERVER_URL?.trim();
+    if (process.env.NODE_ENV === 'production' && !configuredServerUrl) {
+      console.error('[SocketContext] NEXT_PUBLIC_SERVER_URL is required in production.');
+      return;
+    }
     const serverUrl =
       configuredServerUrl ||
       `${window.location.protocol}//${window.location.hostname}:4000`;
+
+    let sessionId = '';
+    try {
+      sessionId = localStorage.getItem('agla_session_id') || '';
+      if (!sessionId) {
+        sessionId = typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `sess_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        localStorage.setItem('agla_session_id', sessionId);
+      }
+    } catch {
+      sessionId = `sess_${Date.now()}`;
+    }
+
     const s = io(serverUrl, {
       transports: ['websocket'],
       autoConnect: true,
       reconnectionAttempts: 10,
       reconnectionDelay: 1000,
+      auth: { sessionId },
     });
 
     s.on('connect', () => {

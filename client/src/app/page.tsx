@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useCallback, useMemo } from 'react';
+import Link from 'next/link';
 import { useSync } from '@/hooks/useSync';
 import { Station, Direction, MetroLine } from 'agla-station-shared';
 import { SelectionFlow } from '@/components/metro/SelectionFlow';
@@ -35,6 +36,7 @@ export default function Home() {
   const [toastStation, setToastStation] = useState<string | null>(null);
   const [showToast, setShowToast] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [arrivalDismissed, setArrivalDismissed] = useState(false);
 
   const {
     roomRiders,
@@ -197,6 +199,39 @@ export default function Home() {
           />
         ) : (
           <div className="flex flex-col gap-3">
+            {currentStation?.id === rideConfig.destStationId && !arrivalDismissed && (
+              <div
+                role="status"
+                className="p-3 bg-[#141414] border border-[#2A2A2A] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                style={{ borderRadius: 6 }}
+              >
+                <div>
+                  <p className="text-sm font-bold text-[#E8E8E8]">
+                    Arrived at {currentStation.name}
+                  </p>
+                  <p className="text-xs text-[#A0A0A0]">This is your selected destination.</p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setArrivalDismissed(true)}
+                    className="min-h-[44px] px-3 py-2 text-xs font-semibold border border-[#2A2A2A] bg-[#1F1F1F] text-[#E8E8E8] rounded"
+                  >
+                    Stay on train
+                  </button>
+                  <button
+                    onClick={() => {
+                      setArrivalDismissed(false);
+                      setRideConfig(null);
+                    }}
+                    className="min-h-[44px] px-3 py-2 text-xs font-bold rounded"
+                    style={{ backgroundColor: theme.hex, color: theme.onLine }}
+                  >
+                    Leave train
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* View Switcher */}
             <div className="grid grid-cols-2 gap-1 p-1 bg-[#141414] border border-[#2A2A2A] text-xs font-semibold" style={{ borderRadius: 4 }}>
               <button
@@ -262,6 +297,11 @@ export default function Home() {
             />
           </div>
         )}
+        <footer className="mt-auto pt-4 pb-2 text-center text-xs text-[#666666]">
+          <Link href="/privacy" className="underline hover:text-[#A0A0A0]">
+            Privacy &amp; Safety
+          </Link>
+        </footer>
       </main>
     </div>
   );

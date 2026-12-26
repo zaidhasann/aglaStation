@@ -2,7 +2,7 @@
 // Caches the app shell and static assets only.
 // NEVER caches or intercepts socket.io traffic or YouTube requests.
 
-const CACHE_NAME = 'nextstation-v1';
+const CACHE_NAME = 'nextstation-v2';
 const STATIC_ASSETS = [
   '/',
   '/offline.html',
