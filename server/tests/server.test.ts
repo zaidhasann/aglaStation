@@ -201,3 +201,51 @@ test('Admin auth: disabled when ADMIN_TOKEN unset, Bearer header required when s
   srv2.shutdown();
   CONFIG.ADMIN_TOKEN = origToken;
 });
+
+test('room:peek returns station without creating room, and passed-destination join is rejected', async () => {
+  const { createServer } = await import('../src/server');
+  const { SOCKET_EVENTS } = await import('agla-station-shared');
+  const { io: ioClient } = await import('socket.io-client');
+
+  const srv = createServer();
+  await new Promise<void>((resolve) => srv.httpServer.listen(0, '127.0.0.1', resolve));
+  const addr = srv.httpServer.address() as { port: number };
+  const url = `http://127.0.0.1:${addr.port}`;
+
+  const client = ioClient(url, { reconnection: false });
+  await new Promise<void>((resolve) => client.once('connect', resolve));
+
+  // 1. Peek when no train is running -> isRunning: false, room not created
+  const peekEmpty = await new Promise<any>((resolve) => {
+    client.emit(SOCKET_EVENTS.ROOM_PEEK, { lineId: 'grey', direction: 'up' }, resolve);
+  });
+  assert.equal(peekEmpty.isRunning, false);
+  assert.equal(peekEmpty.stationIndex, 0);
+  assert.equal(srv.roomManager.getRoom('grey:up'), undefined);
+
+  // 2. Create room and advance to stationIndex = 2
+  const room = srv.roomManager.getOrCreateRoom('grey', 'up')!;
+  room.stationIndex = 2;
+
+  const peekRunning = await new Promise<any>((resolve) => {
+    client.emit(SOCKET_EVENTS.ROOM_PEEK, { lineId: 'grey', direction: 'up' }, resolve);
+  });
+  assert.equal(peekRunning.isRunning, true);
+  assert.equal(peekRunning.stationIndex, 2);
+
+  // 3. Joining with a destination at index 1 (passed) is rejected with error:notice
+  const stations = srv.roomManager.getOrderedStations('grey', 'up');
+  const errNotice = await new Promise<any>((resolve) => {
+    client.once('error:notice', resolve);
+    client.emit(SOCKET_EVENTS.ROOM_JOIN, {
+      lineId: 'grey',
+      direction: 'up',
+      destStationId: stations[1].id,
+    });
+  });
+  assert.match(errNotice.message, /already passed/i);
+
+  client.disconnect();
+  srv.roomManager.removeRoomIfEmpty('grey:up', 0);
+  srv.shutdown();
+});

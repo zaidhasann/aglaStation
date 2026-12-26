@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Direction, MetroLine } from 'agla-station-shared';
+import React, { useState, useEffect } from 'react';
+import { Direction, MetroLine, SOCKET_EVENTS } from 'agla-station-shared';
 import { Compass, Navigation, ArrowRight } from 'lucide-react';
 import { getLineTheme } from '@/lib/metroThemes';
+import { useSocket } from '@/context/SocketContext';
 import allLinesData from '@/data/lines.json';
 
 const ALL_LINES = allLinesData as Record<string, MetroLine>;
@@ -19,6 +20,7 @@ interface SelectionFlowProps {
 }
 
 export function SelectionFlow({ onComplete }: SelectionFlowProps) {
+  const { socket, isConnected } = useSocket();
   const [selectedLineId, setSelectedLineId] = useState<string>('yellow');
   const [direction, setDirection] = useState<Direction>('up');
 
@@ -27,16 +29,64 @@ export function SelectionFlow({ onComplete }: SelectionFlowProps) {
   const orderedStations = direction === 'down' ? [...stations].reverse() : stations;
   const theme = getLineTheme(selectedLineId);
 
+  const [liveStationIndex, setLiveStationIndex] = useState<number>(0);
+  const [isTrainRunning, setIsTrainRunning] = useState<boolean>(false);
   const [destId, setDestId] = useState<string>(orderedStations[orderedStations.length - 1]?.id || '');
   const [userName, setUserName] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
 
+  // Peek live train position without joining/creating a room
+  useEffect(() => {
+    if (!socket || !isConnected) return;
+
+    const fetchPeek = () => {
+      socket.emit(
+        SOCKET_EVENTS.ROOM_PEEK,
+        { lineId: selectedLineId, direction },
+        (res: { isRunning?: boolean; stationIndex?: number } | undefined) => {
+          if (res && typeof res.stationIndex === 'number') {
+            setLiveStationIndex(res.stationIndex);
+            setIsTrainRunning(Boolean(res.isRunning));
+          }
+        }
+      );
+    };
+
+    fetchPeek();
+    const interval = setInterval(fetchPeek, 5000);
+    return () => clearInterval(interval);
+  }, [socket, isConnected, selectedLineId, direction]);
+
+  // Keep destId ahead of liveStationIndex
+  useEffect(() => {
+    const idx = orderedStations.findIndex((s) => s.id === destId);
+    if (idx <= liveStationIndex) {
+      const ahead = orderedStations.slice(liveStationIndex + 1);
+      if (ahead.length > 0) {
+        setDestId(ahead[ahead.length - 1].id);
+      }
+    }
+  }, [liveStationIndex, orderedStations, destId]);
+
   // When line changes, reset dest station
   const handleLineChange = (lineKey: string) => {
     setSelectedLineId(lineKey);
+    setLiveStationIndex(0);
+    setIsTrainRunning(false);
     const line = ALL_LINES[lineKey];
     if (line && line.stations.length > 0) {
       const nextOrdered = direction === 'down' ? [...line.stations].reverse() : line.stations;
+      setDestId(nextOrdered[nextOrdered.length - 1].id);
+    }
+  };
+
+  // Reset destination when direction changes
+  const handleDirectionChange = (nextDir: Direction) => {
+    setDirection(nextDir);
+    setLiveStationIndex(0);
+    setIsTrainRunning(false);
+    const nextOrdered = nextDir === 'down' ? [...stations].reverse() : stations;
+    if (nextOrdered.length > 0) {
       setDestId(nextOrdered[nextOrdered.length - 1].id);
     }
   };
@@ -126,7 +176,7 @@ export function SelectionFlow({ onComplete }: SelectionFlowProps) {
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => setDirection('up')}
+              onClick={() => handleDirectionChange('up')}
               className={`tap-target py-2 px-3 text-xs border text-left transition-colors ${
                 direction === 'up'
                   ? 'bg-[#1a1a1a] text-white'
@@ -143,7 +193,7 @@ export function SelectionFlow({ onComplete }: SelectionFlowProps) {
 
             <button
               type="button"
-              onClick={() => setDirection('down')}
+              onClick={() => handleDirectionChange('down')}
               className={`tap-target py-2 px-3 text-xs border text-left transition-colors ${
                 direction === 'down'
                   ? 'bg-[#1a1a1a] text-white'
@@ -162,11 +212,14 @@ export function SelectionFlow({ onComplete }: SelectionFlowProps) {
 
         {/* Server-assigned current/start station */}
         <div className="bg-[#0e0e0e] border border-[#222222] px-3 py-2.5 text-xs text-[#A0A0A0]" style={{ borderRadius: 4 }}>
-          <span className="font-semibold text-[#E8E8E8]">Current train start:</span>{' '}
-          {orderedStations[0]?.name} {orderedStations[0]?.hindi ? `(${orderedStations[0].hindi})` : ''}
+          <span className="font-semibold text-[#E8E8E8]">
+            {isTrainRunning ? 'Train currently at:' : 'No train running — starts at:'}
+          </span>{' '}
+          {orderedStations[liveStationIndex]?.name}{' '}
+          {orderedStations[liveStationIndex]?.hindi ? `(${orderedStations[liveStationIndex].hindi})` : ''}
         </div>
 
-        {/* Destination Station (only destinations ahead) */}
+        {/* Destination Station (only destinations ahead of live station) */}
         <div>
           <label className="block text-xs font-semibold text-[#888888] mb-1.5 flex items-center gap-1 uppercase tracking-wide">
             <Navigation className="w-3.5 h-3.5 text-[#666666]" /> Destination Station
@@ -177,7 +230,7 @@ export function SelectionFlow({ onComplete }: SelectionFlowProps) {
             className="w-full tap-target bg-[#0e0e0e] border border-[#2A2A2A] px-3 py-2 text-xs text-[#E8E8E8] focus:outline-none"
             style={{ borderRadius: 4 }}
           >
-            {orderedStations.slice(1).map((s) => (
+            {orderedStations.slice(liveStationIndex + 1).map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name} {s.hindi ? `(${s.hindi})` : ''}
               </option>

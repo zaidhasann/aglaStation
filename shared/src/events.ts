@@ -7,6 +7,7 @@ export const SOCKET_EVENTS = {
   // Room lifecycle & sync
   ROOM_JOIN: 'room:join',
   ROOM_LEAVE: 'room:leave',
+  ROOM_PEEK: 'room:peek',
   ROOM_STATE: 'room:state',
   ROOM_RESYNC: 'room:resync',
   STATION_ADVANCE: 'station:advance',

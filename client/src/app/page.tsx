@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { useSync } from '@/hooks/useSync';
+import { useSocket } from '@/context/SocketContext';
 import { Station, Direction, MetroLine } from 'agla-station-shared';
 import { SelectionFlow } from '@/components/metro/SelectionFlow';
 import { NowPlayingCard } from '@/components/metro/NowPlayingCard';
@@ -37,6 +38,23 @@ export default function Home() {
   const [showToast, setShowToast] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [arrivalDismissed, setArrivalDismissed] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const { socket } = useSocket();
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleErrorNotice = (payload: { message?: string }) => {
+      if (payload?.message) {
+        setServerError(payload.message);
+        setRideConfig(null);
+        setTimeout(() => setServerError(null), 6000);
+      }
+    };
+    socket.on('error:notice', handleErrorNotice);
+    return () => {
+      socket.off('error:notice', handleErrorNotice);
+    };
+  }, [socket]);
 
   const {
     roomRiders,
@@ -142,13 +160,13 @@ export default function Home() {
         onLineColor={theme.onLine}
       />
 
-      {errorNotice && (
+      {(serverError || errorNotice) && (
         <div
           role="alert"
           className="fixed top-12 left-4 right-4 max-w-sm mx-auto z-50 bg-[#D0021B] text-white p-3 text-xs font-semibold shadow-xl text-center"
           style={{ borderRadius: 4 }}
         >
-          {errorNotice}
+          {serverError || errorNotice}
         </div>
       )}
 

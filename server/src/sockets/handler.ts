@@ -301,6 +301,48 @@ export function setupSocketHandlers(
       performRoomLeave();
     });
 
+    // 4b. Room Peek: returns current station for line/direction without joining or creating a room
+    socket.on(SOCKET_EVENTS.ROOM_PEEK, (payload: unknown, ack?: (res: unknown) => void) => {
+      if (
+        !isPlainObject(payload) ||
+        !isValidString(payload.lineId, 32) ||
+        (payload.direction !== 'up' && payload.direction !== 'down')
+      ) {
+        if (typeof ack === 'function') ack({ error: 'Invalid line or direction' });
+        return;
+      }
+
+      const stations = roomManager.getOrderedStations(payload.lineId, payload.direction);
+      if (stations.length === 0) {
+        if (typeof ack === 'function') ack({ error: 'Unknown line' });
+        return;
+      }
+
+      const roomId = RoomManager.getRoomId(payload.lineId, payload.direction);
+      const room = roomManager.getRoom(roomId);
+      const response = room
+        ? {
+            lineId: payload.lineId,
+            direction: payload.direction,
+            isRunning: true,
+            stationIndex: room.stationIndex,
+            currentStation: stations[room.stationIndex] || stations[0],
+          }
+        : {
+            lineId: payload.lineId,
+            direction: payload.direction,
+            isRunning: false,
+            stationIndex: 0,
+            currentStation: stations[0],
+          };
+
+      if (typeof ack === 'function') {
+        ack(response);
+      } else {
+        socket.emit(SOCKET_EVENTS.ROOM_PEEK, response);
+      }
+    });
+
     // 5. Room Resync request
     socket.on(SOCKET_EVENTS.ROOM_RESYNC, () => {
       const rider = presenceService.getRiderBySocket(socketId);

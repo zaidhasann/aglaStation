@@ -95,9 +95,10 @@ async function runSimulation() {
       probe.emit(SOCKET_EVENTS.STATION_ADVANCE_MANUAL);
     });
 
-    if (devResult === 'advanced') {
-      console.log('Manual advance succeeded (ENABLE_DEV_TOOLS=true).');
+    if (devResult !== 'advanced') {
+      throw new Error('Station advance did not happen: ENABLE_DEV_TOOLS is off or advance was blocked.');
     }
+    console.log('Manual advance succeeded (ENABLE_DEV_TOOLS=true).');
 
     console.log('Simulation completed successfully.');
   } finally {
