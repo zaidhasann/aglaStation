@@ -5,19 +5,9 @@
 /* ─── Google Fonts: Noto Sans with Devanagari + Latin & Barlow Semi Condensed (Mozer Style) ─── */
 @import url('https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700;800;900&family=Noto+Sans:ital,wght@0,300;0,400;0,600;0,700;0,900;1,400&family=Noto+Sans+Devanagari:wght@400;600;700;900&display=swap');
 
-/* Brand / Mozer Font Definition */
-@font-face {
-  font-family: 'Mozer';
-  src: local('Mozer Bold'), local('Mozer-Bold'), local('Mozer'),
-       url('/fonts/Mozer-Bold.woff2') format('woff2'),
-       url('/fonts/Mozer-Bold.woff') format('woff'),
-       url('/fonts/Mozer-Bold.ttf') format('truetype');
-  font-weight: 700 900;
-  font-display: swap;
-}
-
+/* Brand Font Fallback (Barlow Semi Condensed / Noto Sans) */
 .font-brand {
-  font-family: 'Mozer', 'Barlow Semi Condensed', 'Noto Sans', sans-serif;
+  font-family: 'Barlow Semi Condensed', 'Noto Sans', sans-serif;
   letter-spacing: -0.02em;
 }
 

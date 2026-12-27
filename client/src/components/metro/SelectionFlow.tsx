@@ -31,6 +31,8 @@ export function SelectionFlow({ onComplete }: SelectionFlowProps) {
 
   const [liveStationIndex, setLiveStationIndex] = useState<number>(0);
   const [isTrainRunning, setIsTrainRunning] = useState<boolean>(false);
+  const destinationsAhead = orderedStations.slice(liveStationIndex + 1);
+  const isAtLastStation = destinationsAhead.length === 0;
   const [destId, setDestId] = useState<string>(orderedStations[orderedStations.length - 1]?.id || '');
   const [userName, setUserName] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
@@ -220,23 +222,29 @@ export function SelectionFlow({ onComplete }: SelectionFlowProps) {
         </div>
 
         {/* Destination Station (only destinations ahead of live station) */}
-        <div>
-          <label className="block text-xs font-semibold text-[#888888] mb-1.5 flex items-center gap-1 uppercase tracking-wide">
-            <Navigation className="w-3.5 h-3.5 text-[#666666]" /> Destination Station
-          </label>
-          <select
-            value={destId}
-            onChange={(e) => setDestId(e.target.value)}
-            className="w-full tap-target bg-[#0e0e0e] border border-[#2A2A2A] px-3 py-2 text-xs text-[#E8E8E8] focus:outline-none"
-            style={{ borderRadius: 4 }}
-          >
-            {orderedStations.slice(liveStationIndex + 1).map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} {s.hindi ? `(${s.hindi})` : ''}
-              </option>
-            ))}
-          </select>
-        </div>
+        {isAtLastStation ? (
+          <div className="bg-[#0e0e0e] border border-[#2A2A2A] px-3 py-2.5 text-xs text-[#E8E8E8]" style={{ borderRadius: 4 }}>
+            Train is at the last station. The next trip starts shortly.
+          </div>
+        ) : (
+          <div>
+            <label className="block text-xs font-semibold text-[#888888] mb-1.5 flex items-center gap-1 uppercase tracking-wide">
+              <Navigation className="w-3.5 h-3.5 text-[#666666]" /> Destination Station
+            </label>
+            <select
+              value={destId}
+              onChange={(e) => setDestId(e.target.value)}
+              className="w-full tap-target bg-[#0e0e0e] border border-[#2A2A2A] px-3 py-2 text-xs text-[#E8E8E8] focus:outline-none"
+              style={{ borderRadius: 4 }}
+            >
+              {destinationsAhead.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} {s.hindi ? `(${s.hindi})` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {/* User Display Name */}
         <div>
@@ -262,7 +270,8 @@ export function SelectionFlow({ onComplete }: SelectionFlowProps) {
 
         <button
           type="submit"
-          className="tap-target w-full mt-2 font-bold py-3 px-4 text-sm flex items-center justify-center gap-2 transition-opacity active:opacity-75"
+          disabled={isAtLastStation}
+          className="tap-target w-full mt-2 font-bold py-3 px-4 text-sm flex items-center justify-center gap-2 transition-opacity active:opacity-75 disabled:opacity-40 disabled:cursor-not-allowed"
           style={{
             backgroundColor: theme.hex,
             color: theme.onLine,
