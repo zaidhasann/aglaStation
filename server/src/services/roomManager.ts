@@ -126,8 +126,7 @@ export class RoomManager {
       };
 
       this.rooms.set(roomId, room);
-      this.scheduleRoomTimer(room);
-      console.log(`[RoomManager] Initialized active room: ${roomId} (Segment: ${interstationSec}s)`);
+      console.log(`[RoomManager] Initialized active room: ${roomId} (chat & presence)`);
     }
 
     return room;

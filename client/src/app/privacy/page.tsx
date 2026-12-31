@@ -3,53 +3,63 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Privacy & Safety — NextStation',
-  description: 'How NextStation handles rider privacy, anonymous sessions, and chat safety.',
+  title: 'Privacy & Safety — aglaStation',
+  description: 'How aglaStation handles rider privacy, anonymous sessions, Spotify login, and group chat.',
 };
 
 export default function PrivacyPage() {
   return (
-    <main className="min-h-screen bg-[#0A0A0A] text-[#E8E8E8] max-w-2xl mx-auto p-6">
-      <header className="mb-8 border-b border-[#2A2A2A] pb-4 flex items-center justify-between">
+    <main className="min-h-screen bg-[#050D10] text-[#F2F7F8] max-w-2xl mx-auto p-6">
+      <header className="mb-8 border-b border-[#1E353B] pb-4 flex items-center justify-between">
         <h1 className="text-xl font-bold">Privacy &amp; Safety</h1>
         <Link
           href="/"
-          className="min-h-[44px] px-4 py-2 border border-[#2A2A2A] text-sm rounded flex items-center hover:bg-[#141414]"
+          className="tap-target px-4 py-2 border border-[#1E353B] bg-[#0E1C21] text-sm rounded-full flex items-center hover:bg-[#13262B]"
         >
           Back to ride
         </Link>
       </header>
 
-      <section className="space-y-4 text-sm text-[#CCCCCC] leading-relaxed">
-        <div>
-          <h2 className="text-base font-semibold text-white mb-1">1. Anonymous by default</h2>
+      <section className="space-y-4 text-sm text-[#8FA6AB] leading-relaxed">
+        <div className="agla-card p-4">
+          <h2 className="text-base font-semibold text-[#F2F7F8] mb-1">1. Anonymous by default</h2>
           <p>
-            NextStation does not require accounts, phone numbers, or emails. You are assigned a random opaque ID per
+            aglaStation does not require accounts, phone numbers, or emails. You are assigned a random opaque ID per
             connection, and your boarding station is never shared with other riders.
           </p>
         </div>
 
-        <div>
-          <h2 className="text-base font-semibold text-white mb-1">2. Chat &amp; moderation</h2>
+        <div className="agla-card p-4">
+          <h2 className="text-base font-semibold text-[#F2F7F8] mb-1">2. Ride Chat, 1:1 &amp; Group Chat</h2>
           <p>
-            One-on-one chat only opens when both riders accept. Messages are filtered for abusive terms in English,
-            Hindi, and Hinglish, and are not stored in a database. You can block or report any rider at any time.
+            One-on-one chats only open when both riders accept. Ride-wide and group chats (including user-created groups
+            with up to 20 riders) are moderated in-memory for English, Hindi, and Hinglish profanity and are never stored
+            in a database. User-created groups are deleted automatically when empty.
           </p>
         </div>
 
-        <div>
-          <h2 className="text-base font-semibold text-white mb-1">3. Session ID &amp; mutes</h2>
+        <div className="agla-card p-4">
+          <h2 className="text-base font-semibold text-[#F2F7F8] mb-1">3. Spotify Login</h2>
           <p>
-            Your browser stores a random anonymous session ID in local storage so that moderation mutes (triggered after
-            3 distinct commuter reports) persist across reconnects. Clearing browser storage resets this ID.
+            Connecting Spotify uses OAuth Authorization Code with PKCE directly in your browser. Tokens are stored only
+            in your browser&apos;s local storage and can be deleted at any time via &ldquo;Disconnect Spotify&rdquo; in
+            Profile.
           </p>
         </div>
 
-        <div>
-          <h2 className="text-base font-semibold text-white mb-1">4. Aggregate analytics only</h2>
+        <div className="agla-card p-4">
+          <h2 className="text-base font-semibold text-[#F2F7F8] mb-1">4. Session ID &amp; Aggregate Analytics</h2>
           <p>
-            We record only aggregate counts (listeners per line/hour, average ride duration, chat request counts, and
-            sponsor impressions/taps). No personal identifiers are logged.
+            Your browser stores a random anonymous session ID so moderation mutes (triggered after 3 distinct commuter
+            reports) persist across reconnects. We record only aggregate counts (listeners per line/hour, average ride
+            duration, chat request counts, and sponsor impressions/taps).
+          </p>
+        </div>
+        <div className="agla-card p-4">
+          <h2 className="text-base font-semibold text-[#F2F7F8] mb-1">5. Optional On-Device Location</h2>
+          <p>
+            If you tap &ldquo;Use my location&rdquo;, aglaStation reads your device GPS solely in your browser to
+            improve station estimates. Your coordinates are never sent to our server or stored anywhere.
           </p>
         </div>
       </section>

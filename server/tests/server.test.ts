@@ -249,3 +249,93 @@ test('room:peek returns station without creating room, and passed-destination jo
   srv.roomManager.removeRoomIfEmpty('grey:up', 0);
   srv.shutdown();
 });
+
+test('GroupChatService: create, join by invite, max 20 members, and delete when empty', async () => {
+  const { GroupChatService } = await import('../src/services/groupChatService');
+  const gs = new GroupChatService();
+
+  const created = gs.createGroup('Yellow Line Commuters', 's1');
+  assert.ok('group' in created);
+  const { groupId, inviteCode } = created.group;
+
+  // Join 19 more riders (total 20)
+  for (let i = 2; i <= 20; i++) {
+    const joined = gs.joinByInvite(inviteCode, `s${i}`);
+    assert.ok('group' in joined);
+  }
+
+  // 21st rider rejected
+  const full = gs.joinByInvite(inviteCode, 's21');
+  assert.ok('error' in full);
+
+  // Leave all -> group deleted
+  for (let i = 1; i <= 20; i++) {
+    gs.leaveGroup(groupId, `s${i}`);
+  }
+  assert.equal(gs.getGroup(groupId), undefined);
+});
+
+test('computeRiderPosition: start, middle, destination, long gap, correction, both directions', async () => {
+  const { computeRiderPosition } = await import('agla-station-shared');
+  const rm = new RoomManager(120000);
+  const upStations = rm.getOrderedStations('grey', 'up');
+  const downStations = rm.getOrderedStations('grey', 'down');
+  const t0 = 1_700_000_000_000;
+
+  // Start
+  const atStart = computeRiderPosition({
+    orderedStations: upStations,
+    startIndex: 0,
+    destIndex: 3,
+    startedAt: t0,
+    now: t0,
+  });
+  assert.equal(atStart.currentIndex, 0);
+  assert.equal(atStart.nextStation?.id, upStations[1].id);
+  assert.equal(atStart.arrived, false);
+
+  // Middle (after 125s -> station 1)
+  const atMiddle = computeRiderPosition({
+    orderedStations: upStations,
+    startIndex: 0,
+    destIndex: 3,
+    startedAt: t0,
+    now: t0 + 125_000,
+  });
+  assert.equal(atMiddle.currentIndex, 1);
+  assert.equal(atMiddle.arrived, false);
+
+  // Long gap -> clamped at destination, no wrap-around
+  const atDest = computeRiderPosition({
+    orderedStations: upStations,
+    startIndex: 0,
+    destIndex: 3,
+    startedAt: t0,
+    now: t0 + 10_000_000,
+  });
+  assert.equal(atDest.currentIndex, 3);
+  assert.equal(atDest.nextStation, null);
+  assert.equal(atDest.arrived, true);
+
+  // Manual correction to station 2 at t0 + 10_000
+  const corrected = computeRiderPosition({
+    orderedStations: upStations,
+    startIndex: 2,
+    destIndex: 3,
+    startedAt: t0 + 10_000,
+    now: t0 + 10_000,
+  });
+  assert.equal(corrected.currentIndex, 2);
+  assert.equal(corrected.nextStation?.id, upStations[3].id);
+
+  // Down direction
+  const downPos = computeRiderPosition({
+    orderedStations: downStations,
+    startIndex: 0,
+    destIndex: 2,
+    startedAt: t0,
+    now: t0 + 125_000,
+  });
+  assert.equal(downPos.currentIndex, 1);
+  assert.equal(downPos.currentStation?.id, downStations[1].id);
+});

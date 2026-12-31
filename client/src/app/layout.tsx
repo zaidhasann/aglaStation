@@ -1,30 +1,44 @@
-import type { Metadata, Viewport } from "next";
-import "./globals.css";
-import { SocketProvider } from "@/context/SocketContext";
-import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
+import type { Metadata, Viewport } from 'next';
+import { Inter, Noto_Sans_Devanagari } from 'next/font/google';
+import './globals.css';
+import { SocketProvider } from '@/context/SocketContext';
+import { ServiceWorkerRegistrar } from '@/components/pwa/ServiceWorkerRegistrar';
+
+const inter = Inter({
+  subsets: ['latin'],
+  variable: '--font-sans',
+  display: 'swap',
+});
+
+const notoDevanagari = Noto_Sans_Devanagari({
+  subsets: ['devanagari'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-devanagari',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
-  title: "NextStation — Delhi Metro Shared Listening",
-  description: "Realtime synchronized music playback across Delhi Metro train lines.",
+  title: 'aglaStation — Delhi Metro Shared Listening',
+  description: 'Your ride. Your soundtrack. Delhi Metro live station tracker and commuter community.',
   appleWebApp: {
     capable: true,
-    title: "NextStation",
-    statusBarStyle: "black-translucent",
+    title: 'aglaStation',
+    statusBarStyle: 'black-translucent',
   },
   other: {
-    "mobile-web-app-capable": "yes",
+    'mobile-web-app-capable': 'yes',
   },
   icons: {
-    icon: "/favicon.svg",
-    apple: "/icons/apple-touch-icon.svg",
+    icon: '/favicon.svg',
+    apple: '/icons/apple-touch-icon.svg',
   },
 };
 
 export const viewport: Viewport = {
-  width: "device-width",
+  width: 'device-width',
   initialScale: 1,
-  viewportFit: "cover",
-  themeColor: "#0f172a",
+  viewportFit: 'cover',
+  themeColor: '#050D10',
 };
 
 export default function RootLayout({
@@ -33,8 +47,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
-      <body className="bg-slate-950 text-slate-100 antialiased min-h-screen">
+    <html lang="en" className={`dark ${inter.variable} ${notoDevanagari.variable}`}>
+      <body className="bg-[#050D10] text-[#F2F7F8] antialiased min-h-screen font-sans">
         <SocketProvider>
           <ServiceWorkerRegistrar />
           {children}

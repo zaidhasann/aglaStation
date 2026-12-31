@@ -116,17 +116,17 @@ export function SelectionFlow({ onComplete }: SelectionFlowProps) {
   const termB = stations[stations.length - 1]?.name || 'Terminus';
 
   return (
-    <div className="bg-[#111111] border border-[#2A2A2A] p-5 flex flex-col gap-5" style={{ borderRadius: 4 }}>
-      <div className="border-b border-[#2A2A2A] pb-4">
+    <div className="agla-card p-5 flex flex-col gap-5">
+      <div className="border-b border-[#1E353B] pb-4">
         <div className="flex items-center gap-2 mb-1.5">
           <span
             className="w-3 h-3 rounded-full shrink-0"
             style={{ backgroundColor: theme.hex }}
             aria-hidden="true"
           />
-          <h2 className="text-base font-bold text-[#E8E8E8]">Select your ride</h2>
+          <h2 className="text-base font-bold text-[#F2F7F8]">Select your ride</h2>
         </div>
-        <p className="text-xs text-[#666666]">Choose line, direction, and stations to sync music with commuters.</p>
+        <p className="text-xs text-[#8FA6AB]">Choose line, direction, and destination to board.</p>
       </div>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -271,12 +271,7 @@ export function SelectionFlow({ onComplete }: SelectionFlowProps) {
         <button
           type="submit"
           disabled={isAtLastStation}
-          className="tap-target w-full mt-2 font-bold py-3 px-4 text-sm flex items-center justify-center gap-2 transition-opacity active:opacity-75 disabled:opacity-40 disabled:cursor-not-allowed"
-          style={{
-            backgroundColor: theme.hex,
-            color: theme.onLine,
-            borderRadius: 4,
-          }}
+          className="tap-target w-full mt-2 font-bold py-3 px-4 rounded-full text-sm flex items-center justify-center gap-2 transition-opacity active:opacity-75 disabled:opacity-40 disabled:cursor-not-allowed bg-[#14D3BC] text-[#050D10]"
         >
           Board {theme.name} <ArrowRight className="w-4 h-4" />
         </button>

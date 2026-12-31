@@ -17,6 +17,7 @@ import {
 import { RoomManager } from '../services/roomManager';
 import { PresenceService } from '../services/presenceService';
 import { ChatService } from '../services/chatService';
+import { GroupChatService } from '../services/groupChatService';
 import { sponsorService } from '../services/sponsorService';
 import { analyticsStore } from '../services/analyticsStore';
 import { CONFIG } from '../config';
@@ -84,6 +85,7 @@ export function setupSocketHandlers(
   presenceService: PresenceService,
   chatService: ChatService
 ) {
+  const groupChatService = new GroupChatService();
   // Hook station advancement callback to broadcast to rooms
   roomManager.setOnAdvance((room, currentStation, nextStation) => {
     const serverTime = Date.now();
@@ -274,6 +276,7 @@ export function setupSocketHandlers(
 
       // Emit complete initial room state to joining client
       socket.emit(SOCKET_EVENTS.ROOM_STATE, {
+        myPublicId: presenceService.getPublicId(socketId),
         room: {
           roomId: room.roomId,
           lineId: room.lineId,
@@ -551,8 +554,115 @@ export function setupSocketHandlers(
       }
     });
 
+    // 9b. Room-wide Metro Riders Chat & Group Chats
+    socket.on(SOCKET_EVENTS.ROOM_CHAT_MESSAGE, (payload: unknown) => {
+      if (!isPlainObject(payload) || !isValidString(payload.text, CONFIG.MAX_MESSAGE_LENGTH)) return;
+      const rider = presenceService.getRiderBySocket(socketId);
+      if (!rider || !rider.roomId) return;
+
+      if (!chatService.checkMessageRateLimit(rider.publicId)) {
+        socket.emit('chat:error', { error: 'Rate limit exceeded. Please wait a moment.' });
+        return;
+      }
+
+      const { cleanText } = chatService.sanitizeMessage(payload.text);
+      if (!cleanText) return;
+
+      io.to(rider.roomId).emit(SOCKET_EVENTS.ROOM_CHAT_MESSAGE, {
+        messageId: `rmsg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        senderId: rider.publicId,
+        senderName: rider.name,
+        text: cleanText,
+        timestamp: Date.now(),
+      });
+    });
+
+    socket.on(SOCKET_EVENTS.GROUP_LIST, (_: unknown, ack?: (groups: unknown) => void) => {
+      if (typeof ack === 'function') {
+        ack(groupChatService.listGroupsForSocket(socketId));
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.GROUP_CREATE, (payload: unknown, ack?: (res: unknown) => void) => {
+      if (!isPlainObject(payload) || !isValidString(payload.name, 40, 2)) {
+        if (typeof ack === 'function') ack({ error: 'Group name must be 2–40 characters.' });
+        return;
+      }
+      const res = groupChatService.createGroup(payload.name, socketId);
+      if ('error' in res) {
+        if (typeof ack === 'function') ack(res);
+        return;
+      }
+      socket.join(`group:${res.group.groupId}`);
+      if (typeof ack === 'function') {
+        ack({
+          groupId: res.group.groupId,
+          name: res.group.name,
+          inviteCode: res.group.inviteCode,
+          memberCount: res.group.members.size,
+        });
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.GROUP_JOIN, (payload: unknown, ack?: (res: unknown) => void) => {
+      if (!isPlainObject(payload) || !isValidString(payload.inviteCode, 16, 2)) {
+        if (typeof ack === 'function') ack({ error: 'Invalid invite code.' });
+        return;
+      }
+      const res = groupChatService.joinByInvite(payload.inviteCode, socketId);
+      if ('error' in res) {
+        if (typeof ack === 'function') ack(res);
+        return;
+      }
+      socket.join(`group:${res.group.groupId}`);
+      if (typeof ack === 'function') {
+        ack({
+          groupId: res.group.groupId,
+          name: res.group.name,
+          inviteCode: res.group.inviteCode,
+          memberCount: res.group.members.size,
+        });
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.GROUP_LEAVE, (payload: unknown) => {
+      if (!isPlainObject(payload) || !isValidString(payload.groupId, 64)) return;
+      socket.leave(`group:${payload.groupId}`);
+      groupChatService.leaveGroup(payload.groupId, socketId);
+    });
+
+    socket.on(SOCKET_EVENTS.GROUP_MESSAGE, (payload: unknown) => {
+      if (!isPlainObject(payload) || !isValidString(payload.groupId, 64) || !isValidString(payload.text, CONFIG.MAX_MESSAGE_LENGTH)) return;
+      const rider = presenceService.getRiderBySocket(socketId);
+      if (!rider) return;
+
+      const group = groupChatService.getGroup(payload.groupId);
+      if (!group || (!group.isCommunity && !group.members.has(socketId))) {
+        socket.emit('chat:error', { error: 'You are not a member of this group.' });
+        return;
+      }
+
+      if (!chatService.checkMessageRateLimit(rider.publicId)) {
+        socket.emit('chat:error', { error: 'Rate limit exceeded. Please wait a moment.' });
+        return;
+      }
+
+      const { cleanText } = groupChatService.sanitizeGroupMessage(payload.text);
+      if (!cleanText) return;
+
+      io.to(`group:${group.groupId}`).emit(SOCKET_EVENTS.GROUP_MESSAGE, {
+        groupId: group.groupId,
+        messageId: `gmsg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        senderId: rider.publicId,
+        senderName: rider.name,
+        text: cleanText,
+        timestamp: Date.now(),
+      });
+    });
+
     // 10. Disconnect handling: Scoped notifications only! Never io.emit!
     socket.on('disconnect', () => {
+      groupChatService.removeSocketFromAllGroups(socketId);
       // Record ride duration if active
       if (rideJoinedAt) {
         const durationSec = Math.round((Date.now() - rideJoinedAt) / 1000);

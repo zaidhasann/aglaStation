@@ -79,6 +79,10 @@ export class ChatService {
   }): { requestId: string } | { error: string } {
     const { fromPublicId, fromSessionId, fromSocketId, fromUserName, toPublicId, toSocketId, fromRoomId, toRoomId } = params;
 
+    if (fromPublicId === toPublicId || fromSocketId === toSocketId) {
+      return { error: 'You cannot send a chat request to yourself.' };
+    }
+
     // Check if muted (by anonymous sessionId if available, else publicId)
     if (this.reportsStore.isMuted(fromSessionId || fromPublicId)) {
       return { error: 'Your account has been temporarily restricted from sending chat requests.' };

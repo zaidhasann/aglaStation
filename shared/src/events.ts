@@ -27,6 +27,12 @@ export const SOCKET_EVENTS = {
   CHAT_DECLINE: 'chat:decline',
   CHAT_MESSAGE: 'chat:message',
   CHAT_END: 'chat:end',
+  ROOM_CHAT_MESSAGE: 'roomChat:message',
+  GROUP_CREATE: 'group:create',
+  GROUP_JOIN: 'group:join',
+  GROUP_LEAVE: 'group:leave',
+  GROUP_MESSAGE: 'group:message',
+  GROUP_LIST: 'group:list',
   USER_BLOCK: 'user:block',
   USER_REPORT: 'user:report',
 } as const;

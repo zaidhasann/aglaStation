@@ -51,6 +51,7 @@ export function useChat() {
   const [roomRiders, setRoomRiders] = useState<PresenceRider[]>([]);
   const roomRidersRef = useRef<PresenceRider[]>([]);
   roomRidersRef.current = roomRiders;
+  const myPublicIdRef = useRef<string | null>(null);
 
   const activeChatIdRef = useRef<string | null>(null);
   activeChatIdRef.current = activeChatId;
@@ -59,9 +60,18 @@ export function useChat() {
     if (!socket) return;
 
     // 1. Presence update
-    const handlePresence = (payload: PresenceUpdatePayload) => {
-      setRoomRiders(payload.riders.filter((r) => r.id !== socket.id));
+    const handleRoomState = (payload: { myPublicId?: string }) => {
+      if (payload?.myPublicId) {
+        myPublicIdRef.current = payload.myPublicId;
+        setRoomRiders((prev) => prev.filter((r) => r.id !== payload.myPublicId));
+      }
     };
+
+    const handlePresence = (payload: PresenceUpdatePayload) => {
+      setRoomRiders(payload.riders.filter((r) => r.id !== myPublicIdRef.current && r.id !== socket.id));
+    };
+
+    socket.on(SOCKET_EVENTS.ROOM_STATE, handleRoomState);
 
     // 2. Incoming chat request
     const handleChatRequest = (payload: ChatRequestPayload) => {
@@ -191,6 +201,7 @@ export function useChat() {
     socket.on('user:blocked', handleUserBlocked);
 
     return () => {
+      socket.off(SOCKET_EVENTS.ROOM_STATE, handleRoomState);
       socket.off(SOCKET_EVENTS.PRESENCE_UPDATE, handlePresence);
       socket.off(SOCKET_EVENTS.CHAT_REQUEST, handleChatRequest);
       socket.off(SOCKET_EVENTS.CHAT_ACCEPT, handleChatAccept);
