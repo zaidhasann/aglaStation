@@ -269,7 +269,21 @@ export default function Home() {
         )}
 
         {navTab === 'chat' && (
-          <ChatTab roomRidersCount={roomRiders.length} onOpenChat={() => setIsChatOpen(true)} />
+          <ChatTab
+            roomRiders={roomRiders}
+            conversations={conversations}
+            activeChatId={activeChatId}
+            chatPartnerId={chatPartnerId}
+            chatPartnerName={chatPartnerName}
+            messages={messages}
+            outgoingRequestTarget={outgoingRequestTarget}
+            onSelectConversation={selectConversation}
+            onSendRequest={sendRequest}
+            onSendMessage={sendMessage}
+            onEndChat={endChat}
+            onBlockUser={() => blockUser(chatPartnerId ?? '')}
+            onReportUser={(reason) => reportUser(chatPartnerId ?? '', reason)}
+          />
         )}
 
         {navTab === 'profile' && (
