@@ -1,12 +1,14 @@
 'use client';
 
-const TOKEN_KEY = 'agla_spotify_token';
+const TOKEN_KEY = 'agla_spotify_token_v2';
+const LEGACY_TOKEN_KEY = 'agla_spotify_token';
 const VERIFIER_KEY = 'agla_spotify_verifier';
 
 export interface SpotifyTokenData {
   access_token: string;
   refresh_token?: string;
   expires_at: number;
+  scope?: string;
 }
 
 const SCOPES = [
@@ -15,6 +17,8 @@ const SCOPES = [
   'user-read-private',
   'user-read-playback-state',
   'user-modify-playback-state',
+  'user-library-read',
+  'user-library-modify',
 ].join(' ');
 
 function getClientId(): string {
@@ -51,10 +55,63 @@ export function isSpotifyConfigured(): boolean {
 export function getStoredSpotifyToken(): SpotifyTokenData | null {
   if (typeof window === 'undefined') return null;
   try {
+    // Clear legacy token without library scopes so existing users reconnect
+    if (localStorage.getItem(LEGACY_TOKEN_KEY)) {
+      localStorage.removeItem(LEGACY_TOKEN_KEY);
+    }
     const raw = localStorage.getItem(TOKEN_KEY);
     if (!raw) return null;
     return JSON.parse(raw) as SpotifyTokenData;
   } catch {
+    return null;
+  }
+}
+
+export async function getValidSpotifyToken(): Promise<string | null> {
+  const stored = getStoredSpotifyToken();
+  if (!stored) return null;
+
+  if (stored.expires_at > Date.now() + 60_000) {
+    return stored.access_token;
+  }
+
+  if (!stored.refresh_token) {
+    disconnectSpotify();
+    return null;
+  }
+
+  const clientId = getClientId();
+  if (!clientId) {
+    disconnectSpotify();
+    return null;
+  }
+
+  try {
+    const body = new URLSearchParams({
+      client_id: clientId,
+      grant_type: 'refresh_token',
+      refresh_token: stored.refresh_token,
+    });
+    const res = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    });
+    if (!res.ok) {
+      disconnectSpotify();
+      return null;
+    }
+    const json = await res.json();
+    const updated: SpotifyTokenData = {
+      access_token: json.access_token,
+      refresh_token: json.refresh_token || stored.refresh_token,
+      expires_at: Date.now() + (json.expires_in || 3600) * 1000,
+      scope: json.scope || stored.scope,
+    };
+    localStorage.setItem(TOKEN_KEY, JSON.stringify(updated));
+    return updated.access_token;
+  } catch {
+    disconnectSpotify();
     return null;
   }
 }
@@ -114,6 +171,7 @@ export async function exchangeCodeForToken(code: string): Promise<SpotifyTokenDa
     access_token: json.access_token,
     refresh_token: json.refresh_token,
     expires_at: Date.now() + (json.expires_in || 3600) * 1000,
+    scope: json.scope,
   };
 
   localStorage.setItem(TOKEN_KEY, JSON.stringify(tokenData));
@@ -124,5 +182,6 @@ export async function exchangeCodeForToken(code: string): Promise<SpotifyTokenDa
 export function disconnectSpotify(): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(LEGACY_TOKEN_KEY);
   localStorage.removeItem(VERIFIER_KEY);
 }

@@ -5,6 +5,7 @@ import { Direction, MetroLine, PresenceRider, Sponsor, Station, Track } from 'ag
 import { SelectionFlow } from '@/components/metro/SelectionFlow';
 import { VisualMetroMap } from '@/components/metro/VisualMetroMap';
 import { SpotifyPlayerCard } from '@/components/audio/SpotifyPlayerCard';
+import { SpotifyPlaylistConfig } from '@/config/spotifyPlaylists';
 import { findForwardStationByGps } from '@/lib/gpsPosition';
 import {
   ChevronRight,
@@ -44,6 +45,8 @@ interface HomeTabProps {
   roomRiders: PresenceRider[];
   stationCounts: Record<string, number>;
   track: Track | null;
+  selectedPlaylist: SpotifyPlaylistConfig;
+  onSelectPlaylist: (pl: SpotifyPlaylistConfig) => void;
   currentSponsor: Sponsor | null;
   isPlaying: boolean;
   isAudioUnlocked: boolean;
@@ -72,6 +75,8 @@ export function HomeTab({
   listenersCount,
   roomRiders,
   stationCounts,
+  selectedPlaylist,
+  onSelectPlaylist,
   arrivalDismissed,
   onDismissArrival,
   onCorrectPosition,
@@ -115,6 +120,10 @@ export function HomeTab({
   const terminusName = orderedStations[orderedStations.length - 1]?.name || 'Terminus';
   const visibleAvatars = roomRiders.slice(0, 4);
   const extraCount = Math.max(0, listenersCount - visibleAvatars.length);
+  const hasRouteCoords = orderedStations.some((s) => {
+    const st = s as Station & { lat?: number; lng?: number };
+    return typeof st.lat === 'number' && typeof st.lng === 'number';
+  });
 
   return (
     <div className="flex flex-col gap-3">
@@ -193,7 +202,7 @@ export function HomeTab({
       </button>
 
       {/* 2. Spotify Player Card */}
-      <SpotifyPlayerCard />
+      <SpotifyPlayerCard selectedPlaylist={selectedPlaylist} onSelectPlaylist={onSelectPlaylist} />
 
       {/* 3. Co-riders Card */}
       <section className="agla-card p-3.5 flex items-center justify-between gap-3">
@@ -287,13 +296,15 @@ export function HomeTab({
             </div>
 
             <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setGpsEnabled((v) => !v)}
-                className="tap-target flex-1 px-3 py-2 rounded-full bg-[#13262B] border border-[#1E353B] text-xs font-semibold text-[#F2F7F8]"
-              >
-                {gpsEnabled ? 'GPS On' : 'Use my location'}
-              </button>
+              {hasRouteCoords && (
+                <button
+                  type="button"
+                  onClick={() => setGpsEnabled((v) => !v)}
+                  className="tap-target flex-1 px-3 py-2 rounded-full bg-[#13262B] border border-[#1E353B] text-xs font-semibold text-[#F2F7F8]"
+                >
+                  {gpsEnabled ? 'GPS On' : 'Use my location'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setCorrectOpen((v) => !v)}

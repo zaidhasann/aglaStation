@@ -4,7 +4,6 @@ import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { useSync } from '@/hooks/useSync';
 import { useSocket } from '@/context/SocketContext';
 import { Station, Direction, MetroLine } from 'agla-station-shared';
-import { AudioGateModal } from '@/components/audio/AudioGateModal';
 import { StationAdvanceToast } from '@/components/metro/StationAdvanceToast';
 import { ReconnectingBanner } from '@/components/ui/ReconnectingBanner';
 import { InstallPrompt } from '@/components/pwa/InstallPrompt';
@@ -16,6 +15,7 @@ import { HomeTab } from '@/components/home/HomeTab';
 import { ExploreTab } from '@/components/explore/ExploreTab';
 import { ChatTab } from '@/components/chat/ChatTab';
 import { ProfileTab } from '@/components/profile/ProfileTab';
+import { SPOTIFY_PLAYLISTS, SpotifyPlaylistConfig } from '@/config/spotifyPlaylists';
 import { Train, Bell } from 'lucide-react';
 import { getLineTheme } from '@/lib/metroThemes';
 import allLinesData from '@/data/lines.json';
@@ -32,7 +32,7 @@ export default function Home() {
   } | null>(null);
 
   const [navTab, setNavTab] = useState<NavTab>('home');
-  const [isAudioUnlocked, setIsAudioUnlocked] = useState(false);
+  const [selectedPlaylist, setSelectedPlaylist] = useState<SpotifyPlaylistConfig>(SPOTIFY_PLAYLISTS[0]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [activeView, setActiveView] = useState<'strip' | 'route'>('strip');
   const [toastStation, setToastStation] = useState<string | null>(null);
@@ -137,13 +137,6 @@ export default function Home() {
         onDismiss={() => setShowToast(false)}
       />
 
-      <AudioGateModal
-        isOpen={rideConfig !== null && !isAudioUnlocked}
-        onJoinRide={() => setIsAudioUnlocked(true)}
-        lineHex={theme.hex}
-        onLineHex={theme.onLine}
-      />
-
       <ChatRequestModal
         request={incomingRequest}
         onAccept={acceptRequest}
@@ -243,9 +236,11 @@ export default function Home() {
             roomRiders={roomRiders}
             stationCounts={stationCounts}
             track={track}
+            selectedPlaylist={selectedPlaylist}
+            onSelectPlaylist={setSelectedPlaylist}
             currentSponsor={currentSponsor}
             isPlaying={isPlaying}
-            isAudioUnlocked={isAudioUnlocked}
+            isAudioUnlocked={true}
             arrivalDismissed={arrivalDismissed}
             onDismissArrival={() => setArrivalDismissed(true)}
             activeView={activeView}
@@ -266,6 +261,10 @@ export default function Home() {
             track={track}
             currentSponsor={currentSponsor}
             onSponsorAction={emitSponsorAction}
+            onSelectPlaylist={(pl) => {
+              setSelectedPlaylist(pl);
+              setNavTab('home');
+            }}
           />
         )}
 

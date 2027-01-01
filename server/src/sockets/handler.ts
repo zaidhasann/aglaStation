@@ -387,6 +387,15 @@ export function setupSocketHandlers(
       }
     });
 
+    socket.on(SOCKET_EVENTS.SPONSOR_GET, (payload: unknown, ack?: (res: unknown) => void) => {
+      if (!isPlainObject(payload) || !isValidString(payload.stationId, 64)) {
+        if (typeof ack === 'function') ack({ sponsor: null });
+        return;
+      }
+      const sponsor = sponsorService.getSponsorForStation(payload.stationId);
+      if (typeof ack === 'function') ack({ sponsor });
+    });
+
     // 9. Chat Flow with Opaque Public IDs & Verification
     socket.on(SOCKET_EVENTS.CHAT_REQUEST, (payload: unknown) => {
       if (!isPlainObject(payload) || !isValidString(payload.toUserId, 64)) return;

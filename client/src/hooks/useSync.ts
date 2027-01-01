@@ -190,6 +190,20 @@ export function useSync(options: UseSyncOptions) {
     return () => clearInterval(id);
   }, [orderedStations, riderStartIndex, destIndex, riderStartedAt, onStationAdvance, checkDestination]);
 
+  // Fetch sponsor for the rider's own currentStation (not the room's station)
+  useEffect(() => {
+    if (!socket || !isConnected || !currentStation?.id) return;
+    socket.emit(
+      SOCKET_EVENTS.SPONSOR_GET,
+      { stationId: currentStation.id },
+      (res: { sponsor?: Sponsor | null } | undefined) => {
+        if (res && res.sponsor !== undefined) {
+          setCurrentSponsor(res.sponsor);
+        }
+      }
+    );
+  }, [socket, isConnected, currentStation?.id]);
+
   // Join room on mount or config change
   useEffect(() => {
     if (!socket || !isConnected) return;

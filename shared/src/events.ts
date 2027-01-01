@@ -15,6 +15,7 @@ export const SOCKET_EVENTS = {
 
   // Sponsors & Engagement
   SPONSOR_EVENT: 'sponsor:event',
+  SPONSOR_GET: 'sponsor:get',
 
   // Presence & Identity
   PRESENCE_UPDATE: 'presence:update',

@@ -1,0 +1,15 @@
+{
+  "date": "2026-12-31",
+  "activeListenersByLineAndHour": {
+    "yellow": {
+      "20": 6,
+      "21": 17
+    }
+  },
+  "totalRidesCompleted": 7,
+  "totalRideSeconds": 1872,
+  "averageRideLengthSec": 267,
+  "chatRequestsSent": 0,
+  "chatRequestsAccepted": 0,
+  "sponsorStats": {}
+}
