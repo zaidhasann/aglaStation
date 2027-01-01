@@ -226,9 +226,10 @@ export function ChatDrawer({
                       className={`flex flex-col max-w-[85%] ${m.isSelf ? 'ml-auto items-end' : 'mr-auto items-start'}`}
                     >
                       <div
-                        className="px-3.5 py-2 text-xs leading-relaxed"
+                        className={`px-3.5 py-2 text-xs leading-relaxed rounded-2xl ${
+                          m.isSelf ? 'rounded-br-sm' : 'rounded-bl-sm'
+                        }`}
                         style={{
-                          borderRadius: 4,
                           backgroundColor: m.isSelf ? accentColor : '#13262B',
                           color: m.isSelf ? onLineColor : '#F2F7F8',
                           border: m.isSelf ? 'none' : '1px solid #1E353B',

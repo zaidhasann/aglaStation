@@ -51,6 +51,7 @@ export function useChat() {
   const [roomRiders, setRoomRiders] = useState<PresenceRider[]>([]);
   const roomRidersRef = useRef<PresenceRider[]>([]);
   roomRidersRef.current = roomRiders;
+  const [myPublicId, setMyPublicId] = useState<string | null>(null);
   const myPublicIdRef = useRef<string | null>(null);
 
   const activeChatIdRef = useRef<string | null>(null);
@@ -63,6 +64,7 @@ export function useChat() {
     const handleRoomState = (payload: { myPublicId?: string }) => {
       if (payload?.myPublicId) {
         myPublicIdRef.current = payload.myPublicId;
+        setMyPublicId(payload.myPublicId);
         setRoomRiders((prev) => prev.filter((r) => r.id !== payload.myPublicId));
       }
     };
@@ -128,7 +130,7 @@ export function useChat() {
 
     // 5. Incoming message
     const handleChatMessage = (msg: ChatMessagePayload) => {
-      const isSelf = msg.senderId === socket.id;
+      const isSelf = msg.senderId === myPublicIdRef.current || msg.senderId === socket.id;
 
       setConversations((prev) => {
         const conv = prev[msg.chatId];
@@ -317,6 +319,7 @@ export function useChat() {
   const activeConversation = activeChatId ? conversations[activeChatId] : null;
 
   return {
+    myPublicId,
     roomRiders: roomRiders.filter((r) => !blockedUserIds.has(r.id)),
     conversations: Object.values(conversations),
     activeConversation,
