@@ -387,22 +387,6 @@ export function setupSocketHandlers(
       }
     });
 
-    // 8. Manual station advance: STRICTLY gated behind ENABLE_DEV_TOOLS
-    socket.on(SOCKET_EVENTS.STATION_ADVANCE_MANUAL, () => {
-      if (!CONFIG.ENABLE_DEV_TOOLS) {
-        console.warn(`[DEV_GATE] Blocked manual station advance attempt from socket ${socketId}`);
-        socket.emit('error:notice', { message: 'Manual station advance is disabled in production.' });
-        return;
-      }
-
-      const rider = presenceService.getRiderBySocket(socketId);
-      const roomId = rider?.roomId;
-      if (roomId) {
-        console.log(`[DEV_TOOL] Manual station advance triggered for room: ${roomId}`);
-        roomManager.advanceStation(roomId);
-      }
-    });
-
     // 9. Chat Flow with Opaque Public IDs & Verification
     socket.on(SOCKET_EVENTS.CHAT_REQUEST, (payload: unknown) => {
       if (!isPlainObject(payload) || !isValidString(payload.toUserId, 64)) return;

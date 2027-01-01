@@ -37,6 +37,7 @@ interface HomeTabProps {
   nextStation: Station | null;
   destStation: Station;
   stationIndex: number;
+  secondsToNext: number;
   startedAt: number;
   interstationSec: number;
   listenersCount: number;
@@ -51,7 +52,7 @@ interface HomeTabProps {
   activeView: 'strip' | 'route';
   onChangeView: (view: 'strip' | 'route') => void;
   computeTargetSeek: () => number;
-  onAdvanceStation: () => void;
+  onCorrectPosition: (newStartIndex: number) => void;
   onPlayStateChange: (playing: boolean) => void;
   onOpenChat: () => void;
   onSponsorAction: (sponsorId: string, stationId: string, action: 'impression' | 'dismiss' | 'tap') => void;
@@ -67,22 +68,19 @@ export function HomeTab({
   nextStation,
   destStation,
   stationIndex,
-  startedAt,
-  interstationSec,
+  secondsToNext,
   listenersCount,
   roomRiders,
   stationCounts,
   arrivalDismissed,
   onDismissArrival,
-  onAdvanceStation,
+  onCorrectPosition,
   onOpenChat,
 }: HomeTabProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [correctOpen, setCorrectOpen] = useState(false);
-  const [overrideStartIndex, setOverrideStartIndex] = useState<number | null>(null);
-  const [overrideStartedAt, setOverrideStartedAt] = useState<number | null>(null);
   const [gpsEnabled, setGpsEnabled] = useState(false);
-  const [minutesLeft, setMinutesLeft] = useState<number>(2);
+  const minutesLeft = Math.max(1, Math.ceil((secondsToNext || 120) / 60));
 
   useEffect(() => {
     if (!gpsEnabled || typeof navigator === 'undefined' || !navigator.geolocation) return;
@@ -91,15 +89,14 @@ export function HomeTab({
       (pos) => {
         const matchedIdx = findForwardStationByGps({
           orderedStations,
-          currentIndex: overrideStartIndex ?? stationIndex,
+          currentIndex: stationIndex,
           destIndex: destIdx >= 0 ? destIdx : orderedStations.length - 1,
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
           accuracyMeters: pos.coords.accuracy,
         });
-        if (matchedIdx !== null && matchedIdx > (overrideStartIndex ?? stationIndex)) {
-          setOverrideStartIndex(matchedIdx);
-          setOverrideStartedAt(Date.now());
+        if (matchedIdx !== null && matchedIdx > stationIndex) {
+          onCorrectPosition(matchedIdx);
         }
       },
       () => {
@@ -108,20 +105,7 @@ export function HomeTab({
       { enableHighAccuracy: true, maximumAge: 10000, timeout: 10000 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [gpsEnabled, orderedStations, destStation?.id, overrideStartIndex, stationIndex]);
-
-  const effectiveStartedAt = overrideStartedAt ?? startedAt;
-
-  useEffect(() => {
-    const update = () => {
-      const elapsedSec = Math.max(0, Math.floor((Date.now() - effectiveStartedAt) / 1000));
-      const remSec = Math.max(0, (interstationSec || 120) - elapsedSec);
-      setMinutesLeft(Math.max(1, Math.ceil(remSec / 60)));
-    };
-    update();
-    const id = setInterval(update, 5000);
-    return () => clearInterval(id);
-  }, [effectiveStartedAt, interstationSec]);
+  }, [gpsEnabled, orderedStations, destStation?.id, stationIndex, onCorrectPosition]);
 
   if (!rideConfig) {
     return <SelectionFlow onComplete={onStartRide} />;
@@ -327,13 +311,6 @@ export function HomeTab({
               >
                 Change line
               </button>
-              <button
-                type="button"
-                onClick={onAdvanceStation}
-                className="tap-target flex-1 px-3 py-2 rounded-full bg-[#14D3BC] text-[#050D10] text-xs font-bold"
-              >
-                Next Stop
-              </button>
             </div>
 
             {correctOpen && (
@@ -343,12 +320,11 @@ export function HomeTab({
                     key={st.id}
                     type="button"
                     onClick={() => {
-                      setOverrideStartIndex(idx);
-                      setOverrideStartedAt(Date.now());
+                      onCorrectPosition(idx);
                       setCorrectOpen(false);
                     }}
                     className={`text-left px-3 py-2 rounded-lg text-xs ${
-                      (overrideStartIndex ?? stationIndex) === idx
+                      stationIndex === idx
                         ? 'bg-[#14D3BC] text-[#050D10] font-bold'
                         : 'text-[#F2F7F8] hover:bg-[#13262B]'
                     }`}

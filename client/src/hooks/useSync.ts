@@ -1,18 +1,23 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useSocket } from '../context/SocketContext';
 import {
   SOCKET_EVENTS,
   RoomStatePayload,
-  StationAdvancePayload,
   RoomResyncPayload,
   PresenceUpdatePayload,
   Track,
   Station,
   Direction,
   Sponsor,
+  MetroLine,
+  computeRiderPosition,
 } from 'agla-station-shared';
+import allLinesData from '@/data/lines.json';
+
+const ALL_LINES = allLinesData as Record<string, MetroLine>;
+const POSITION_STORAGE_KEY = 'agla_rider_position';
 
 export interface UseSyncOptions {
   lineId: string;
@@ -31,6 +36,7 @@ export function useSync(options: UseSyncOptions) {
   const [nextStation, setNextStation] = useState<Station | null>(null);
   const [track, setTrack] = useState<Track | null>(null);
   const [stationIndex, setStationIndex] = useState<number>(0);
+  const [secondsToNext, setSecondsToNext] = useState<number>(120);
   const [interstationSec, setInterstationSec] = useState<number>(120);
   const [listenersCount, setListenersCount] = useState<number>(1);
   const [stationCounts, setStationCounts] = useState<Record<string, number>>({});
@@ -54,7 +60,92 @@ export function useSync(options: UseSyncOptions) {
     return startOffset + (elapsedSec % playWindow);
   }, [getServerNow]);
 
-  const { destStationId, onDestinationReached } = options;
+  const { destStationId, onDestinationReached, onStationAdvance } = options;
+
+  const orderedStations = useMemo(() => {
+    const line = ALL_LINES[options.lineId] || ALL_LINES['yellow'];
+    const list = [...line.stations];
+    return options.direction === 'down' ? list.reverse() : list;
+  }, [options.lineId, options.direction]);
+
+  const initialStartIndex = useMemo(() => {
+    const idx = orderedStations.findIndex((s) => s.id === options.startStationId);
+    return idx >= 0 ? idx : 0;
+  }, [orderedStations, options.startStationId]);
+
+  const destIndex = useMemo(() => {
+    const idx = orderedStations.findIndex((s) => s.id === destStationId);
+    return idx >= 0 ? idx : orderedStations.length - 1;
+  }, [orderedStations, destStationId]);
+
+  const [riderStartIndex, setRiderStartIndex] = useState<number>(initialStartIndex);
+  const [riderStartedAt, setRiderStartedAt] = useState<number>(() => Date.now());
+  const prevIndexRef = useRef<number>(initialStartIndex);
+
+  // Restore saved startIndex and startedAt on reload for the same ride
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(POSITION_STORAGE_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw);
+        if (
+          saved.lineId === options.lineId &&
+          saved.direction === options.direction &&
+          saved.destStationId === destStationId &&
+          typeof saved.startIndex === 'number' &&
+          typeof saved.startedAt === 'number'
+        ) {
+          setRiderStartIndex(saved.startIndex);
+          setRiderStartedAt(saved.startedAt);
+          prevIndexRef.current = saved.startIndex;
+          return;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    const now = Date.now();
+    setRiderStartIndex(initialStartIndex);
+    setRiderStartedAt(now);
+    prevIndexRef.current = initialStartIndex;
+    try {
+      localStorage.setItem(
+        POSITION_STORAGE_KEY,
+        JSON.stringify({
+          lineId: options.lineId,
+          direction: options.direction,
+          destStationId,
+          startIndex: initialStartIndex,
+          startedAt: now,
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }, [options.lineId, options.direction, destStationId, initialStartIndex]);
+
+  const correctPosition = useCallback(
+    (newStartIndex: number) => {
+      const now = Date.now();
+      setRiderStartIndex(newStartIndex);
+      setRiderStartedAt(now);
+      try {
+        localStorage.setItem(
+          POSITION_STORAGE_KEY,
+          JSON.stringify({
+            lineId: options.lineId,
+            direction: options.direction,
+            destStationId,
+            startIndex: newStartIndex,
+            startedAt: now,
+          })
+        );
+      } catch {
+        // ignore
+      }
+    },
+    [options.lineId, options.direction, destStationId]
+  );
 
   // Check destination arrival
   const checkDestination = useCallback(
@@ -69,6 +160,35 @@ export function useSync(options: UseSyncOptions) {
     },
     [destStationId, onDestinationReached]
   );
+
+  // Derive currentStation, nextStation, stationIndex, secondsToNext from computeRiderPosition
+  useEffect(() => {
+    const updatePosition = () => {
+      const pos = computeRiderPosition({
+        orderedStations,
+        startIndex: riderStartIndex,
+        destIndex,
+        startedAt: riderStartedAt,
+        now: Date.now(),
+      });
+      setStationIndex(pos.currentIndex);
+      setCurrentStation(pos.currentStation);
+      setNextStation(pos.nextStation);
+      setSecondsToNext(pos.secondsToNext);
+
+      if (pos.currentIndex !== prevIndexRef.current && pos.currentStation) {
+        prevIndexRef.current = pos.currentIndex;
+        onStationAdvance?.(pos.currentStation, pos.nextStation);
+      }
+      if (pos.arrived) {
+        checkDestination(pos.currentStation);
+      }
+    };
+
+    updatePosition();
+    const id = setInterval(updatePosition, 2000);
+    return () => clearInterval(id);
+  }, [orderedStations, riderStartIndex, destIndex, riderStartedAt, onStationAdvance, checkDestination]);
 
   // Join room on mount or config change
   useEffect(() => {
@@ -97,9 +217,6 @@ export function useSync(options: UseSyncOptions) {
 
     const handleRoomState = (state: RoomStatePayload) => {
       setRoomState(state);
-      setStationIndex(state.stationIndex);
-      setCurrentStation(state.currentStation);
-      setNextStation(state.nextStation);
       setTrack(state.track);
       setListenersCount(state.listenersCount);
       setStationCounts(state.stationCounts);
@@ -107,29 +224,9 @@ export function useSync(options: UseSyncOptions) {
       if (state.interstationSec) setInterstationSec(state.interstationSec);
       startedAtRef.current = state.startedAt;
       trackRef.current = state.track;
-
-      checkDestination(state.currentStation);
-    };
-
-    const handleStationAdvance = (advance: StationAdvancePayload) => {
-      setStationIndex(advance.stationIndex);
-      setCurrentStation(advance.currentStation);
-      setNextStation(advance.nextStation);
-      setTrack(advance.track);
-      setCurrentSponsor(advance.sponsor || null);
-      if (advance.interstationSec) setInterstationSec(advance.interstationSec);
-      startedAtRef.current = advance.startedAt;
-      trackRef.current = advance.track;
-
-      checkDestination(advance.currentStation);
-
-      if (options.onStationAdvance) {
-        options.onStationAdvance(advance.currentStation, advance.nextStation);
-      }
     };
 
     const handleRoomResync = (resync: RoomResyncPayload) => {
-      setStationIndex(resync.stationIndex);
       setTrack(resync.track);
       if (resync.sponsor !== undefined) setCurrentSponsor(resync.sponsor);
       if (resync.interstationSec) setInterstationSec(resync.interstationSec);
@@ -143,7 +240,6 @@ export function useSync(options: UseSyncOptions) {
     };
 
     socket.on(SOCKET_EVENTS.ROOM_STATE, handleRoomState);
-    socket.on(SOCKET_EVENTS.STATION_ADVANCE, handleStationAdvance);
     socket.on(SOCKET_EVENTS.ROOM_RESYNC, handleRoomResync);
     socket.on(SOCKET_EVENTS.PRESENCE_UPDATE, handlePresence);
 
@@ -157,7 +253,6 @@ export function useSync(options: UseSyncOptions) {
     return () => {
       clearInterval(resyncInterval);
       socket.off(SOCKET_EVENTS.ROOM_STATE, handleRoomState);
-      socket.off(SOCKET_EVENTS.STATION_ADVANCE, handleStationAdvance);
       socket.off(SOCKET_EVENTS.ROOM_RESYNC, handleRoomResync);
       socket.off(SOCKET_EVENTS.PRESENCE_UPDATE, handlePresence);
     };
@@ -175,13 +270,6 @@ export function useSync(options: UseSyncOptions) {
     }
   }, [socket, currentStation, options.lineId]);
 
-  // Manual advance helper for dev and UI trigger
-  const advanceStation = useCallback(() => {
-    if (socket && socket.connected) {
-      socket.emit(SOCKET_EVENTS.STATION_ADVANCE_MANUAL);
-    }
-  }, [socket]);
-
   // Track sponsor aggregate events
   const emitSponsorAction = useCallback(
     (sponsorId: string, stationId: string, action: 'impression' | 'dismiss' | 'tap') => {
@@ -198,13 +286,14 @@ export function useSync(options: UseSyncOptions) {
     nextStation,
     track,
     stationIndex,
+    secondsToNext,
     interstationSec,
     listenersCount,
     stationCounts,
     currentSponsor,
     emitSponsorAction,
     computeTargetSeek,
-    advanceStation,
+    correctPosition,
     reportTrackError,
     isDestinationReached,
     setIsDestinationReached,

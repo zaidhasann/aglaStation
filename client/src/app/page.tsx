@@ -92,12 +92,13 @@ export default function Home() {
     nextStation,
     track,
     stationIndex,
+    secondsToNext,
     listenersCount,
     stationCounts,
     currentSponsor,
     emitSponsorAction,
     computeTargetSeek,
-    advanceStation,
+    correctPosition,
     isConnected,
   } = useSync({
     lineId: rideConfig?.lineId || 'yellow',
@@ -235,6 +236,7 @@ export default function Home() {
             nextStation={nextStation}
             destStation={destStation}
             stationIndex={stationIndex}
+            secondsToNext={secondsToNext}
             startedAt={roomState?.startedAt || Date.now()}
             interstationSec={roomState?.interstationSec || 120}
             listenersCount={listenersCount}
@@ -249,7 +251,7 @@ export default function Home() {
             activeView={activeView}
             onChangeView={setActiveView}
             computeTargetSeek={computeTargetSeek}
-            onAdvanceStation={advanceStation}
+            onCorrectPosition={correctPosition}
             onPlayStateChange={setIsPlaying}
             onOpenChat={() => setIsChatOpen(true)}
             onSponsorAction={emitSponsorAction}

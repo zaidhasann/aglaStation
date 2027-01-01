@@ -11,7 +11,6 @@ export const SOCKET_EVENTS = {
   ROOM_STATE: 'room:state',
   ROOM_RESYNC: 'room:resync',
   STATION_ADVANCE: 'station:advance',
-  STATION_ADVANCE_MANUAL: 'station:advance_manual',
   TRACK_ERROR: 'track:error',
 
   // Sponsors & Engagement
