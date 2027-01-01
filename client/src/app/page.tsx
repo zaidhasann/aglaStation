@@ -141,8 +141,8 @@ export default function Home() {
         request={incomingRequest}
         onAccept={acceptRequest}
         onDecline={declineRequest}
-        accentColor={theme.hex}
-        onLineColor={theme.onLine}
+        accentColor="#14D3BC"
+        onLineColor="#050D10"
       />
 
       <ChatDrawer
@@ -161,8 +161,8 @@ export default function Home() {
         onBlockUser={() => blockUser(chatPartnerId ?? '')}
         onReportUser={(reason) => reportUser(chatPartnerId ?? '', reason)}
         onSelectConversation={selectConversation}
-        accentColor={theme.hex}
-        onLineColor={theme.onLine}
+        accentColor="#14D3BC"
+        onLineColor="#050D10"
       />
 
       {(serverError || errorNotice) && (
